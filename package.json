@@ -1,0 +1,14 @@
+{
+  "name": "gravity-attribution-evals",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "check:gauge": "gauge --version"
+  },
+  "dependencies": {
+    "@withgauge/cli": "0.37.0"
+  }
+}
