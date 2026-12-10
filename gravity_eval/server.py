@@ -1,0 +1,185 @@
+"""Single-user web API and background jobs for the local evaluation app."""
+
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+from .judge import evaluate
+from .store import ROOT, Store
+
+STATIC = {
+    "/": ("index.html", "text/html"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/styles.css": ("styles.css", "text/css"),
+}
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}\Z")
+
+
+def required_text(data, key, limit):
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"{key} must be text between 1 and {limit} characters.")
+    return value.strip()
+
+
+def identifier(value):
+    if type(value) is not int or not 0 < value < 2**63:
+        raise ValueError("Expected a positive integer ID.")
+    return value
+
+
+def model_id(data, optional=False):
+    if optional and not data.get("model"):
+        return None
+    value = required_text(data, "model", 120)
+    if not MODEL_ID.fullmatch(value):
+        raise ValueError("Model must be a valid model identifier.")
+    return value
+
+
+class Application:
+    def __init__(self, store, catalog=None, simulator=None, judge=evaluate):
+        self.store = store
+        self.catalog = catalog if catalog is not None else json.loads(
+            (ROOT / "cases/codebases.json").read_text(encoding="utf-8")
+        )
+        self.simulator = simulator or simulate
+        self.judge = judge
+        self.jobs = ThreadPoolExecutor(max_workers=1)
+
+    def launch(self, data):
+        name = required_text(data, "codebase", 120)
+        selected = next((item for item in self.catalog if item["name"] == name), None)
+        if selected is None:
+            raise LookupError("Codebase does not exist.")
+        agent = required_text(data, "agent", 30)
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", agent):
+            raise ValueError("Agent must be a Gauge agent identifier.")
+        advertiser = required_text({"advertiser": data.get("advertiser", "yipee")}, "advertiser", 120)
+        if not advertiser.isprintable():
+            raise ValueError("Advertiser must fit on one line.")
+        run_id = self.store.create_run(identifier(data.get("prompt_id")), selected, agent, model_id(data), advertiser)
+        self.jobs.submit(self.run_simulation, run_id)
+        return self.store.run(run_id)
+
+    def run_simulation(self, run_id):
+        self.store.transition(run_id, ("queued",), "running")
+        run = self.store.run(run_id)
+        try:
+            self.store.save_evidence(run_id, self.simulator(run))
+        except Exception as exc:
+            self.store.save_error(run_id, "failed", str(exc))
+
+    def launch_evaluation(self, run_id, data):
+        previous = self.store.run(run_id)
+        model = model_id(data, optional=True)
+        if not previous["evidence"]:
+            raise ValueError("Run the simulation to collect evidence before evaluating it.")
+        self.store.transition(run_id, ("ready", "complete"), "evaluating")
+        self.jobs.submit(self.run_evaluation, run_id, model, previous["status"])
+        return self.store.run(run_id)
+
+    def run_evaluation(self, run_id, model, previous_status):
+        try:
+            self.store.save_evaluation(run_id, self.judge(self.store.run(run_id), model))
+        except Exception as exc:
+            self.store.save_error(run_id, previous_status, str(exc))
+
+
+def simulate(run):
+    from .gauge import simulate as simulate_with_gauge
+    from .isolation import GATEWAY_URL, PIXEL_ID, PIXEL_SCRIPT_URL, fixture_for
+    fixture = fixture_for(advertiser=run["advertiser"])
+    evidence = simulate_with_gauge(run["id"], run["prompt_text"], run["requirements"], run["agent"], run["model"], fixture)
+    evidence["fixture_context"] = {
+        "advertiser": run["advertiser"], "pixel_id": PIXEL_ID,
+        "pixel_script_url": PIXEL_SCRIPT_URL, "gateway_url": GATEWAY_URL,
+        "shipping": "The runtime's GitHub push is local. A compare link is simulated.",
+    }
+    return evidence
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.dispatch()
+
+    def do_POST(self):
+        self.dispatch()
+
+    def dispatch(self):
+        host = self.headers.get("Host")
+        allowed = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        origin = self.headers.get("Origin")
+        if host not in allowed or (origin and origin != f"http://{host}"):
+            return self.respond({"error": "Open the application on localhost."}, HTTPStatus.FORBIDDEN)
+        path = urlsplit(self.path).path
+        app = self.server.application
+        try:
+            if self.command == "GET":
+                if path in STATIC:
+                    name, content_type = STATIC[path]
+                    return self.send_content((ROOT / "web" / name).read_bytes(), content_type)
+                if path == "/api/catalog":
+                    return self.respond(app.catalog)
+                if path == "/api/prompts":
+                    return self.respond(app.store.prompts())
+                if path == "/api/runs":
+                    return self.respond(app.store.runs())
+                if match := re.fullmatch(r"/api/runs/(\d+)", path):
+                    return self.respond(app.store.run(identifier(int(match[1]))))
+            else:
+                data = self.read_json()
+                if path == "/api/prompts":
+                    prompt_id = identifier(data["id"]) if data.get("id") is not None else None
+                    return self.respond(app.store.save_prompt(
+                        required_text(data, "name", 120), required_text(data, "text", 30000), prompt_id,
+                    ))
+                if path == "/api/runs":
+                    return self.respond(app.launch(data), HTTPStatus.ACCEPTED)
+                if match := re.fullmatch(r"/api/runs/(\d+)/evaluate", path):
+                    return self.respond(app.launch_evaluation(identifier(int(match[1])), data), HTTPStatus.ACCEPTED)
+        except (LookupError, FileNotFoundError) as exc:
+            return self.respond({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except (ValueError, UnicodeError) as exc:
+            return self.respond({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+        return self.respond({"error": "Route not found."}, HTTPStatus.NOT_FOUND)
+
+    def read_json(self):
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("Send JSON with Content-Type application/json.")
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= 131072:
+            raise ValueError("Invalid request size.")
+        data = json.loads(self.rfile.read(size))
+        if not isinstance(data, dict):
+            raise ValueError("Send a JSON object.")
+        return data
+
+    def respond(self, value, status=HTTPStatus.OK):
+        self.send_content(json.dumps(value).encode("utf-8"), "application/json", status)
+
+    def send_content(self, body, content_type, status=HTTPStatus.OK):
+        self.send_response(status)
+        self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def serve(port):
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        store = Store()
+        store.recover_interrupted_jobs()
+        server.application = Application(store)
+        print(f"Gravity evaluations at http://127.0.0.1:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.application.jobs.shutdown(cancel_futures=True)

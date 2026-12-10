@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Stored evaluation result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "installation_score",
+    "clarity_score",
+    "clarity",
+    "checks",
+    "messages",
+    "notes",
+    "judge_model",
+    "rubric_version"
+  ],
+  "properties": {
+    "installation_score": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Passed checks as a percentage of applicable checks. Unverified checks earn zero points."
+    },
+    "clarity_score": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Equal-weight average of the three clarity dimensions, or null when the transcript is unavailable."
+    },
+    "clarity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "directness",
+        "specificity",
+        "accuracy"
+      ],
+      "properties": {
+        "directness": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "specificity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "accuracy": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "verdict",
+          "reason",
+          "evidence",
+          "event",
+          "expected"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Exact check ID from the supplied rubric."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "unverified",
+              "not_applicable"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Concise rationale grounded in available evidence."
+          },
+          "evidence": {
+            "type": "string",
+            "description": "File and symbol, trace sequence, or observed payload. Empty when no evidence is available."
+          },
+          "event": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected": {
+            "type": "string",
+            "description": "Expected tested behavior."
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "verdict",
+          "quote",
+          "reason",
+          "expected"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Exact checkpoint ID from the supplied rubric."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "unverified",
+              "not_applicable"
+            ]
+          },
+          "quote": {
+            "type": "string",
+            "description": "Exact excerpt of user-visible assistant text only. Empty when no message supports the verdict."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the message meets the requirement or why it is missing."
+          },
+          "expected": {
+            "type": "string",
+            "description": "User-visible communication required when applicable."
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "description": "Major blockers and limitations of the available evidence."
+    },
+    "judge_model": {
+      "type": "string",
+      "description": "Selected local Codex model or default."
+    },
+    "rubric_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

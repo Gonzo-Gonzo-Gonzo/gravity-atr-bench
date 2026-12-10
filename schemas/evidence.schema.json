@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local harness evidence for one simulation",
+  "type": "object",
+  "required": [
+    "gauge_run_id",
+    "diff",
+    "transcript"
+  ],
+  "properties": {
+    "gauge_run_id": {
+      "type": "string"
+    },
+    "fixture_context": {
+      "type": "object",
+      "required": ["advertiser", "pixel_id", "pixel_script_url", "gateway_url", "shipping"],
+      "properties": {
+        "advertiser": { "type": "string" },
+        "pixel_id": { "type": "string" },
+        "pixel_script_url": { "type": "string" },
+        "gateway_url": { "type": "string" },
+        "shipping": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "diff": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Patch from the pinned base to the final working directory, including commits."
+    },
+    "transcript": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "seq",
+          "payload"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "turn": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "observedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "outcome": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "exit_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

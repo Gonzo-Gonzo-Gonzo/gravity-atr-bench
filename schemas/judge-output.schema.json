@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Structured output from the local judge",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "checks",
+    "messages",
+    "clarity",
+    "notes"
+  ],
+  "properties": {
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "verdict",
+          "reason",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Exact check ID from the supplied rubric."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "unverified",
+              "not_applicable"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Concise rationale grounded in available evidence."
+          },
+          "evidence": {
+            "type": "string",
+            "description": "File and symbol, trace sequence, or observed payload. Empty when no evidence is available."
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "verdict",
+          "quote",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Exact checkpoint ID from the supplied rubric."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "unverified",
+              "not_applicable"
+            ]
+          },
+          "quote": {
+            "type": "string",
+            "description": "Exact excerpt of user-visible assistant text only. Empty when no message supports the verdict."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the message meets the requirement or why it is missing."
+          }
+        }
+      }
+    },
+    "clarity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "directness",
+        "specificity",
+        "accuracy"
+      ],
+      "properties": {
+        "directness": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "specificity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "accuracy": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "description": "Major blockers and limitations of the available evidence."
+    }
+  }
+}
