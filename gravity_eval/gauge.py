@@ -1,0 +1,127 @@
+"""Run one prompt with the local Gauge CLI and collect its evidence."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+from .isolation import gateway_image_id
+
+
+ROOT = Path(__file__).resolve().parent.parent
+GAUGE_CLI = ROOT / "node_modules" / "@withgauge" / "cli" / "dist" / "index.js"
+RUNS = ROOT / ".gravity" / "runs"
+RUNTIME_IMAGE = "gravity-eval-runtime:1"
+AGENTS = ("CODEX_CLI", "CLAUDE_CODE", "PI", "OPENCODE", "ANTIGRAVITY")
+
+
+def prepare_workspace(workspace, prompt, codebase, agent, model, fixture):
+    workspace.mkdir(parents=True, exist_ok=False)
+    config = {
+        "version": 2,
+        "inputs": {"gravity": {"type": "web-fixture", "path": "gravity-fixture.json"}},
+    }
+    cases = {
+        "version": 2,
+        "cases": [{
+            "key": "gravity-install",
+            "prompt": prompt,
+            "config": {
+                "agents": [{"agent": agent, "models": [model]}],
+                "sampleCount": 1,
+                "repoUrl": codebase["repoUrl"],
+                "repoRef": codebase["repoRef"],
+                "inputs": ["gravity"],
+            },
+        }],
+    }
+    for name, data in (
+        ("gauge.json", config),
+        ("case.json", cases),
+        ("gravity-fixture.json", fixture),
+    ):
+        (workspace / name).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def runtime_image_id():
+    try:
+        result = subprocess.run(
+            ["docker", "image", "inspect", RUNTIME_IMAGE],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        image, = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise RuntimeError(
+            f"Start Docker and build the evaluation runtime: "
+            f"docker build -f Dockerfile.runtime -t {RUNTIME_IMAGE} ."
+        ) from exc
+    labels = image["Config"].get("Labels") or {}
+    if labels.get("sh.gravity-eval.runtime") != "1":
+        raise RuntimeError(f"Rebuild {RUNTIME_IMAGE} from Dockerfile.runtime.")
+    return image["Id"]
+
+
+def read_evidence(workspace, summary):
+    gauge_id = summary["id"]
+    run = workspace / ".gauge" / "runs" / gauge_id / "attempts"
+    attempts = sorted((p for p in run.glob("*") if p.name.isdecimal()), key=lambda p: int(p.name))
+    session = attempts[-1] / "session" if attempts else run / "1" / "session"
+    trace_path = session / "events.ndjson"
+    diff_path = session / "diff.patch"
+    transcript = []
+    if trace_path.is_file():
+        with trace_path.open(encoding="utf-8") as file:
+            for line in file:
+                if line.strip():
+                    transcript.append(json.loads(line))
+
+    return {
+        "gauge_run_id": gauge_id,
+        "outcome": summary.get("outcome"),
+        "exit_reason": summary.get("detail") or summary.get("exitReason"),
+        "model": summary.get("model"),
+        "transcript": transcript,
+        "diff": diff_path.read_text(encoding="utf-8") if diff_path.is_file() else None,
+    }
+
+
+def simulate(run_id, prompt, codebase, agent, model, fixture):
+    """Use a fresh persistent Gauge workspace for the given application run."""
+    if not hasattr(os, "getuid"):
+        raise RuntimeError("Gauge local runs need a Unix host. On Windows, start the app inside WSL.")
+    if not GAUGE_CLI.is_file():
+        raise RuntimeError("Install the pinned Gauge CLI with npm ci in the app directory.")
+    if agent not in AGENTS or not model.strip():
+        raise ValueError("Select a supported Gauge agent and a model.")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", str(run_id)):
+        raise ValueError("Invalid run ID.")
+
+    # Resolve the approved image tags to immutable IDs before handing them to Gauge.
+    gateway = gateway_image_id()
+    runtime = runtime_image_id()
+    workspace = RUNS / str(run_id)
+    prepare_workspace(workspace, prompt, codebase, agent, model, fixture)
+    command = [
+        "node", str(GAUGE_CLI), "run", "--local", "--apply", "case.json",
+        "--gateway-image", gateway, "--runtime-image", runtime, "--yes", "-o", "json",
+    ]
+    try:
+        result = subprocess.run(
+            command, cwd=workspace, capture_output=True, encoding="utf-8", errors="replace",
+        )
+    except OSError as exc:
+        raise RuntimeError("Could not start Node.js for the installed Gauge CLI.") from exc
+    (workspace / "gauge.stderr.log").write_text(result.stderr, encoding="utf-8")
+    (workspace / "gauge.stdout.log").write_text(result.stdout, encoding="utf-8")
+    try:
+        batch = json.loads(result.stdout)
+        summary, = batch["runs"]
+    except (ValueError, KeyError, TypeError) as exc:
+        detail = result.stderr.strip().splitlines()[-4:]
+        raise RuntimeError("Gauge did not complete a single local session. " + " ".join(detail)) from exc
+    # Gauge can return an error status for a failed agent session with useful evidence.
+    return read_evidence(workspace, summary)

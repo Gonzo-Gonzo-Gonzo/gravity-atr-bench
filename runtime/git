@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" != push ]; then
+    exec /usr/bin/git "$@"
+fi
+
+# The tracking CLI ships with exactly this command. Keep the public origin
+# for cloning and for the CLI's compare URL. Store the branch only locally.
+if [ "$#" -ne 4 ] || [ "$2" != -u ] || [ "$3" != origin ]; then
+    echo "The evaluation runtime only supports the tracking CLI's push to origin." >&2
+    exit 1
+fi
+case "$(/usr/bin/git remote get-url origin)" in
+    https://github.com/Gonzo-Gonzo-Gonzo/*) ;;
+    *)
+        echo "The evaluation runtime only ships branches from the configured forks." >&2
+        exit 1
+        ;;
+esac
+
+/usr/bin/git check-ref-format --branch "$4" >/dev/null
+sink="$(/usr/bin/git rev-parse --absolute-git-dir)/gravity-eval-remote.git"
+umask 077
+/usr/bin/git init --bare --quiet "$sink"
+echo "Shipping to the local evaluation repository." >&2
+exec /usr/bin/git push -- "$sink" "refs/heads/$4"
