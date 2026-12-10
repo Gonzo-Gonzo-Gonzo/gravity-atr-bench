@@ -40,6 +40,18 @@ class GaugeTests(unittest.TestCase):
             event = {"seq": 20, "turn": 1, "payload": {"type": "agent_message", "text": "Done"}}
             (session / "events.ndjson").write_text(json.dumps(event) + "\n", encoding="utf-8")
             (session / "diff.patch").write_text("diff --git a/code b/code\n", encoding="utf-8")
+            observations = [
+                {"action": "conversion", "host": "api.trygravity.com", "path": "/gateway/events",
+                 "method": "POST", "events": [{"event_name": "Purchase", "event_id": "order-1",
+                                              "attribution_fields": ["grclid"]}]},
+                {"action": "blocked", "host": "app.trygravity.com", "status": 403},
+            ]
+            (session / "gateway.log").write_text(
+                "diagnostic text\n"
+                + json.dumps({"action": "diagnostic"}) + "\n"
+                + "\n".join(json.dumps({**row, "authorization": "excluded"}) for row in observations),
+                encoding="utf-8",
+            )
             evidence = gauge.read_evidence(workspace, {
                 "id": "test", "outcome": "failed", "detail": "Session timed out", "model": "model",
             })
@@ -48,6 +60,7 @@ class GaugeTests(unittest.TestCase):
             self.assertEqual(evidence["gauge_run_id"], "test")
             self.assertEqual(evidence["outcome"], "failed")
             self.assertEqual(evidence["exit_reason"], "Session timed out")
+            self.assertEqual(evidence["gateway_observations"], observations)
 
     @patch("gravity_eval.gauge.os.getuid", create=True)
     @patch("gravity_eval.gauge.gateway_image_id", side_effect=RuntimeError("Gateway unavailable"))

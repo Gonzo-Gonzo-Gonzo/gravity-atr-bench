@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gravity evaluation web fixture",
+  "description": "Synthetic Gravity responses compiled by Gauge and served locally in a per-run gateway. Unmatched requests to non-allowlisted upstreams are denied.",
+  "type": "object",
+  "required": ["version", "pages", "scopes"],
+  "properties": {
+    "version": {
+      "description": "Version of the Gauge web fixture format.",
+      "const": 1
+    },
+    "pages": {
+      "description": "Responses indexed by exact HTTPS URL, including any query string. The gateway also validates and responds dynamically to CAPI POSTs on the matching gateway/events route.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["url", "status", "contentType", "body"],
+        "properties": {
+          "url": {
+            "description": "The canonical URL matched locally.",
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://"
+          },
+          "status": {
+            "description": "HTTP response status for the static representation.",
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 599
+          },
+          "contentType": {
+            "description": "MIME type written to the Content-Type response header.",
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {
+            "description": "Response body text. Encode a JSON response as a string.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "scopes": {
+      "description": "HTTPS origins with local Gravity responses.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "format": "uri",
+        "pattern": "^https://"
+      }
+    },
+    "origins": {
+      "description": "Origin rewrites are disabled.",
+      "type": "array",
+      "maxItems": 0
+    },
+    "searches": {
+      "description": "Search mocks are disabled.",
+      "type": "array",
+      "maxItems": 0
+    }
+  },
+  "additionalProperties": false
+}

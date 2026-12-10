@@ -56,8 +56,8 @@ class Application:
         if selected is None:
             raise LookupError("Codebase does not exist.")
         agent = required_text(data, "agent", 30)
-        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", agent):
-            raise ValueError("Agent must be a Gauge agent identifier.")
+        if agent != "CODEX_CLI":
+            raise ValueError("Select a model for the isolated Codex harness.")
         advertiser = required_text({"advertiser": data.get("advertiser", "yipee")}, "advertiser", 120)
         if not advertiser.isprintable():
             raise ValueError("Advertiser must fit on one line.")

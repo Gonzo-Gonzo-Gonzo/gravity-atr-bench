@@ -20,6 +20,9 @@ while read -r entry resolver _; do
     fi
 done < /etc/resolv.conf
 iptables -A OUTPUT -j REJECT
+ip6tables -A OUTPUT -m owner --uid-owner 65532 -j ACCEPT
+ip6tables -A OUTPUT -o lo -j ACCEPT
+ip6tables -A OUTPUT -j REJECT
 
 exec setpriv --reuid 65532 --regid 65532 --clear-groups \
     --bounding-set=-all --inh-caps=-all --no-new-privs \

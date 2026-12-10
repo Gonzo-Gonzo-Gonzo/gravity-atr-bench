@@ -1,0 +1,9 @@
+allowed_web_search_modes = ["disabled"]
+
+[features]
+apps = false
+plugins = false
+remote_plugin = false
+browser_use = false
+browser_use_external = false
+computer_use = false

@@ -1,6 +1,6 @@
 FROM ghcr.io/gauge-sh/gauge-runtime@sha256:4056830a1efcb0116fb70e25a18576e26ad7222a87683d6f03387eb88f596c32
 
-LABEL sh.gravity-eval.runtime="1"
+LABEL sh.gravity-eval.runtime="2"
 # The installer gateway fixture accepts this synthetic credential.
 ENV GRAVITY_API_KEY=gravity-eval-fixture
 USER root
@@ -8,4 +8,6 @@ RUN git config --system user.name "Gravity evaluation" \
     && git config --system user.email "gravity-eval@localhost"
 COPY --chmod=755 runtime/git /usr/local/bin/git
 COPY --chmod=755 runtime/gh /usr/local/bin/gh
+COPY runtime/codex-config.toml /etc/codex/config.toml
+COPY runtime/codex-requirements.toml /etc/codex/requirements.toml
 USER node

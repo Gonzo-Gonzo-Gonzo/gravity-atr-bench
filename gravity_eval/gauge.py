@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GAUGE_CLI = ROOT / "node_modules" / "@withgauge" / "cli" / "dist" / "index.js"
 RUNS = ROOT / ".gravity" / "runs"
 RUNTIME_IMAGE = "gravity-eval-runtime:1"
-AGENTS = ("CODEX_CLI", "CLAUDE_CODE", "PI", "OPENCODE", "ANTIGRAVITY")
+GATEWAY_ACTIONS = ("conversion", "fixture", "blocked", "body-denied")
 
 
 def prepare_workspace(workspace, prompt, codebase, agent, model, fixture):
@@ -60,9 +60,35 @@ def runtime_image_id():
             f"docker build -f Dockerfile.runtime -t {RUNTIME_IMAGE} ."
         ) from exc
     labels = image["Config"].get("Labels") or {}
-    if labels.get("sh.gravity-eval.runtime") != "1":
+    if labels.get("sh.gravity-eval.runtime") != "2":
         raise RuntimeError(f"Rebuild {RUNTIME_IMAGE} from Dockerfile.runtime.")
     return image["Id"]
+
+
+def gateway_observations(path):
+    """Copy structured fixture observations without gateway diagnostic logs."""
+    if not path.is_file():
+        return []
+    observations = []
+    with path.open(encoding="utf-8", errors="replace") as file:
+        for line in file:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict) or record.get("action") not in GATEWAY_ACTIONS:
+                continue
+            observation = {
+                key: record[key] for key in ("action", "host", "path", "method", "status")
+                if key in record and isinstance(record[key], (str, int))
+            }
+            if record["action"] == "conversion":
+                observation["events"] = [
+                    {key: row[key] for key in ("event_name", "event_id", "event_time", "attribution_fields") if key in row}
+                    for row in record.get("events", []) if isinstance(row, dict)
+                ]
+            observations.append(observation)
+    return observations
 
 
 def read_evidence(workspace, summary):
@@ -86,6 +112,7 @@ def read_evidence(workspace, summary):
         "model": summary.get("model"),
         "transcript": transcript,
         "diff": diff_path.read_text(encoding="utf-8") if diff_path.is_file() else None,
+        "gateway_observations": gateway_observations(session / "gateway.log"),
     }
 
 
@@ -95,8 +122,8 @@ def simulate(run_id, prompt, codebase, agent, model, fixture):
         raise RuntimeError("Gauge local runs need a Unix host. On Windows, start the app inside WSL.")
     if not GAUGE_CLI.is_file():
         raise RuntimeError("Install the pinned Gauge CLI with npm ci in the app directory.")
-    if agent not in AGENTS or not model.strip():
-        raise ValueError("Select a supported Gauge agent and a model.")
+    if agent != "CODEX_CLI" or not model.strip():
+        raise ValueError("Select Codex CLI and a model for the isolated runtime.")
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", str(run_id)):
         raise ValueError("Invalid run ID.")
 

@@ -23,6 +23,36 @@
       },
       "additionalProperties": false
     },
+    "gateway_observations": {
+      "type": "array",
+      "description": "Redacted gateway observations. Conversion rows are captured from requests handled by the local fixture.",
+      "items": {
+        "type": "object",
+        "required": ["action", "host", "path", "method"],
+        "properties": {
+          "action": { "type": "string" },
+          "host": { "type": "string" },
+          "path": { "type": "string" },
+          "method": { "type": "string" },
+          "status": { "type": "integer" },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["event_name", "event_id", "event_time", "attribution_fields"],
+              "properties": {
+                "event_name": { "type": "string" },
+                "event_id": { "type": ["string", "null"] },
+                "event_time": { "type": ["string", "integer"] },
+                "attribution_fields": { "type": "array", "items": { "type": "string" } }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "diff": {
       "type": [
         "string",

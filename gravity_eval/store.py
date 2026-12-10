@@ -41,7 +41,11 @@ CREATE TABLE IF NOT EXISTS runs (
 
 RUN_SUMMARY = """
 id, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
-created_at, installation_score, clarity_score, error
+created_at, installation_score, clarity_score, error,
+EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
+    WHERE json_extract(value, '$.verdict') = 'fail') AS installation_failed,
+EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
+    WHERE json_extract(value, '$.verdict') = 'unverified') AS installation_unverified
 """
 
 

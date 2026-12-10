@@ -54,6 +54,7 @@ def build_rubric(run):
         "transcript_available": bool(run["evidence"].get("transcript")),
         "exit_reason": run["evidence"].get("exit_reason"),
         "fixture": run["evidence"].get("fixture_context"),
+        "gateway_observations": run["evidence"].get("gateway_observations", []),
         "checks": checks,
         "messages": [
             {"id": key, "expected": expected, "conditional": conditional}
@@ -107,28 +108,65 @@ def score(rubric, output, model=None):
     }
 
 
+def bind_schema(rubric):
+    schema = json.loads((ROOT / "schemas/judge-output.schema.json").read_text(encoding="utf-8"))
+    for group in ("checks", "messages"):
+        item_schema = schema["properties"][group]["items"]
+        fields = {}
+        for expected in rubric[group]:
+            key = expected["id"]
+            fields[key] = {
+                **item_schema,
+                "properties": {field: rule for field, rule in item_schema["properties"].items() if field != "id"},
+                "required": [field for field in item_schema["required"] if field != "id"],
+            }
+        schema["properties"][group] = {
+            "type": "object", "additionalProperties": False, "properties": fields, "required": list(fields),
+        }
+    return schema
+
+
+def excerpt(text, limit):
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    return text[:half] + "\n[Excerpt truncated. Read the local evidence file for the full text.]\n" + text[-half:]
+
+
 def evaluate(run, model=None):
     executable = shutil.which("codex")
     if not executable:
         raise RuntimeError("Install and authenticate the local Codex CLI to evaluate this run.")
     rubric = build_rubric(run)
+    diff = run["evidence"].get("diff") or ""
+    trace = json.dumps(run["evidence"]["transcript"], ensure_ascii=False)
+    request = (ROOT / "gravity_eval/judge_prompt.txt").read_text(encoding="utf-8")
+    request += "\n\n" + json.dumps({
+        "rubric": rubric,
+        "source_patch_excerpt": excerpt(diff, 36_000),
+        "trace_excerpt": excerpt(trace, 24_000),
+    }, ensure_ascii=False)
     with TemporaryDirectory(prefix="gravity-judge-") as folder:
         directory = Path(folder)
-        (directory / "rubric.json").write_text(json.dumps(rubric, indent=2), encoding="utf-8")
-        (directory / "changes.diff").write_text(run["evidence"].get("diff") or "", encoding="utf-8")
-        (directory / "trace.json").write_text(json.dumps(run["evidence"]["transcript"]), encoding="utf-8")
+        (directory / "changes.diff").write_text(diff, encoding="utf-8")
+        (directory / "trace.json").write_text(trace, encoding="utf-8")
         result = directory / "result.json"
+        schema = directory / "schema.json"
+        schema.write_text(json.dumps(bind_schema(rubric)), encoding="utf-8")
         command = [executable, "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-                   "--sandbox", "read-only", "-c", 'approval_policy="never"',
-                   "--output-schema", str(ROOT / "schemas/judge-output.schema.json"),
+                   "--sandbox", "read-only", "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
+                   "--output-schema", str(schema),
                    "--output-last-message", str(result)]
         if model:
             command.extend(["--model", model])
         completed = subprocess.run(
-            [*command, "-"], cwd=directory, input=(ROOT / "gravity_eval/judge_prompt.txt").read_text(encoding="utf-8"),
+            [*command, "-"], cwd=directory, input=request,
             encoding="utf-8", errors="replace", capture_output=True, timeout=600,
         )
         if completed.returncode or not result.is_file():
             error = completed.stderr.strip().splitlines()
             raise RuntimeError("Local Codex judge failed. " + (error[-1] if error else "No structured output."))
-        return score(rubric, json.loads(result.read_text(encoding="utf-8")), model)
+        output = json.loads(result.read_text(encoding="utf-8"))
+        for group in ("checks", "messages"):
+            output[group] = [{"id": key, **value} for key, value in output[group].items()]
+        return score(rubric, output, model)

@@ -96,10 +96,11 @@ function performance(title, field, runs) {
   for (const run of runs) {
     if (!Number.isFinite(run.installation_score) && !Number.isFinite(run.clarity_score)) continue;
     const name = run[field];
-    const group = groups.get(name) || { name, total: 0, incomplete: 0, count: 0, clarity: 0, clarityCount: 0 };
+    const group = groups.get(name) || { name, total: 0, failed: 0, unverified: 0, count: 0, clarity: 0, clarityCount: 0 };
     if (Number.isFinite(run.installation_score)) {
       group.total += run.installation_score;
-      group.incomplete += Number(run.installation_score < 100);
+      group.failed += Number(Boolean(run.installation_failed));
+      group.unverified += Number(Boolean(run.installation_unverified));
       group.count += 1;
     }
     if (Number.isFinite(run.clarity_score)) {
@@ -108,15 +109,15 @@ function performance(title, field, runs) {
     }
     groups.set(name, group);
   }
-  const incompleteRate = (row) => row.count ? row.incomplete / row.count : -1;
-  const rows = [...groups.values()].sort((a, b) => incompleteRate(b) - incompleteRate(a) || a.name.localeCompare(b.name));
+  const failureRate = (row) => row.count ? row.failed / row.count : -1;
+  const rows = [...groups.values()].sort((a, b) => failureRate(b) - failureRate(a) || a.name.localeCompare(b.name));
   return `<section class="card"><h2>${escape(title)}</h2>
     ${rows.length ? rows.map((row) => {
       const installation = row.total / row.count;
       const clarity = row.clarity / row.clarityCount;
       return `<div class="rating">
         <strong>${escape(row.name)}</strong>
-        <small>${row.count ? `${row.incomplete} of ${row.count} scored runs below 100% installation` : "Installation unscored"}</small>
+        <small>${row.count ? `${row.failed} of ${row.count} scored runs with an installation failure · ${row.unverified} with unverified checks` : "Installation unscored"}</small>
         ${[["Installation", installation], ["Clarity", clarity]].map(([label, value]) => `
           <div class="rating-row">
             <span>${label}</span>
@@ -246,6 +247,7 @@ function runDetail(run) {
     <section class="card artifacts spaced"><div class="section-heading"><h2>Run evidence</h2></div>
       ${artifact("Prompt as run", run.prompt_text)}${artifact("Messages to the user", messages)}
       ${artifact("Agent transcript", evidence.transcript)}${artifact("Installation diff", evidence.diff)}
+      ${evidence.gateway_observations?.length ? artifact("Gateway requests", evidence.gateway_observations) : ""}
       ${!run.prompt_text && !evidence.transcript && !evidence.diff ? '<p class="muted small">Evidence will appear when the harness completes.</p>' : ""}
     </section>`;
 }
@@ -340,12 +342,7 @@ function startRun(promptId, codebaseName) {
         ${base.name === codebaseName || !codebaseName && index === 0 ? "checked" : ""}> ${escape(base.name)}</label>`).join("")}
     </div></fieldset>
     <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
-    <label>Agent<select name="agent" required>
-      <option value="CODEX_CLI">Codex</option>
-      <option value="CLAUDE_CODE">Claude Code</option>
-      <option value="PI">Pi</option>
-      <option value="OPENCODE">OpenCode</option>
-    </select></label>
+    <input name="agent" type="hidden" value="CODEX_CLI">
     <label>Model<input name="model" required placeholder="Model ID, e.g. gpt-5.4" maxlength="120"></label>
   `, "Start test run", async (fields) => {
     const prompt = state.prompts.find((item) => String(item.id) === fields.prompt_id);
