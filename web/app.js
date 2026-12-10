@@ -1,0 +1,435 @@
+const $ = (selector) => document.querySelector(selector);
+const state = { catalog: [], prompts: [], runs: [], detail: null, promptFilter: "", loaded: false };
+const pages = { overview: "Overview", prompts: "Prompts", codebases: "Codebases", runs: "Test runs" };
+const activeStatuses = new Set(["queued", "running", "evaluating"]);
+const statusNames = {
+  queued: "Queued",
+  running: "Running",
+  ready: "Ready to evaluate",
+  evaluating: "Evaluating",
+  complete: "Complete",
+  failed: "Failed",
+  pass: "Pass",
+  fail: "Fail",
+  unverified: "Unverified",
+  not_applicable: "Not applicable",
+};
+
+function escape(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+}
+
+function score(value) {
+  return Number.isFinite(value) ? `${Math.round(value)}%` : "—";
+}
+
+function pill(status) {
+  return `<span class="pill ${escape(status)}">${escape(statusNames[status] || status || "Unknown")}</span>`;
+}
+
+function date(value) {
+  const parsed = new Date(value);
+  return value && !isNaN(parsed)
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(parsed)
+    : "—";
+}
+
+function route() {
+  const [page, id] = location.hash.slice(1).split("/");
+  return { page: Object.hasOwn(pages, page) ? page : "overview", id };
+}
+
+async function api(path, body) {
+  const response = await fetch(path, body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(`Server returned HTTP ${response.status} without a JSON response.`);
+  }
+  if (!response.ok) throw new Error(data.error || `Request failed (HTTP ${response.status}).`);
+  return data;
+}
+
+function notice(message = "", error = false) {
+  const element = $("#notice");
+  element.textContent = message;
+  element.hidden = !message;
+  element.classList.toggle("error", error);
+}
+
+const heading = (title, description = "", action = "") => `<div class="page-heading">
+  <div><h1>${escape(title)}</h1>${description ? `<p>${escape(description)}</p>` : ""}</div>${action}
+</div>`;
+
+const empty = (title, description, action = "") => `<div class="empty">
+  <p><strong>${escape(title)}</strong></p><p class="muted small">${escape(description)}</p>${action}
+</div>`;
+
+const button = (label, action, id, className = "quiet") => `<button type="button" class="${className}" data-action="${action}"
+  ${id === undefined ? "" : `data-id="${escape(id)}"`}>${escape(label)}</button>`;
+
+function runTable(runs) {
+  if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
+  return `<div class="table-wrap"><table><thead><tr>
+    <th scope="col">Codebase</th><th scope="col">Prompt</th><th scope="col">Model</th>
+    <th scope="col">Status</th><th scope="col">Installation</th><th scope="col">Clarity</th><th scope="col">Started</th>
+    </tr></thead><tbody>${runs.map((run) => `<tr>
+      <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
+      <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)}</span>` : ""}</td>
+      <td>${escape(run.model)}</td>
+      <td>${pill(run.status)}</td>
+      <td class="scored">${score(run.installation_score)}</td>
+      <td class="scored">${score(run.clarity_score)}</td>
+      <td class="muted small">${escape(date(run.created_at))}</td>
+    </tr>`).join("")}</tbody></table></div>`;
+}
+
+function performance(title, field, runs) {
+  const groups = new Map();
+  for (const run of runs) {
+    if (!Number.isFinite(run.installation_score) && !Number.isFinite(run.clarity_score)) continue;
+    const name = run[field];
+    const group = groups.get(name) || { name, total: 0, incomplete: 0, count: 0, clarity: 0, clarityCount: 0 };
+    if (Number.isFinite(run.installation_score)) {
+      group.total += run.installation_score;
+      group.incomplete += Number(run.installation_score < 100);
+      group.count += 1;
+    }
+    if (Number.isFinite(run.clarity_score)) {
+      group.clarity += run.clarity_score;
+      group.clarityCount += 1;
+    }
+    groups.set(name, group);
+  }
+  const incompleteRate = (row) => row.count ? row.incomplete / row.count : -1;
+  const rows = [...groups.values()].sort((a, b) => incompleteRate(b) - incompleteRate(a) || a.name.localeCompare(b.name));
+  return `<section class="card"><h2>${escape(title)}</h2>
+    ${rows.length ? rows.map((row) => {
+      const installation = row.total / row.count;
+      const clarity = row.clarity / row.clarityCount;
+      return `<div class="rating">
+        <strong>${escape(row.name)}</strong>
+        <small>${row.count ? `${row.incomplete} of ${row.count} scored runs below 100% installation` : "Installation unscored"}</small>
+        ${[["Installation", installation], ["Clarity", clarity]].map(([label, value]) => `
+          <div class="rating-row">
+            <span>${label}</span>
+            ${Number.isFinite(value) ? `<meter min="0" max="100" value="${value}" aria-label="${escape(row.name)} average ${label.toLowerCase()} score"></meter>` : "<span></span>"}
+            <span class="scored">${score(value)}</span>
+          </div>`).join("")}
+      </div>`;
+    }).join("") : '<p class="muted small">Installation scores will appear here after evaluation.</p>'}
+  </section>`;
+}
+
+function overview() {
+  const lineages = new Map();
+  for (const run of state.runs) {
+    lineages.set(`${run.prompt_id}:${run.prompt_revision}`, `${run.prompt_name} · v${run.prompt_revision}`);
+  }
+  const filter = lineages.size ? `<label class="filter">Prompt version
+      <select id="score-filter">${selectOptions([["", "All versions"], ...lineages], state.promptFilter)}</select></label>` : "";
+  const runs = state.promptFilter
+    ? state.runs.filter((run) => `${run.prompt_id}:${run.prompt_revision}` === state.promptFilter)
+    : state.runs;
+  return heading("Evaluation overview", "Compare how reliably prompts install tracking across codebases and models.") + `
+    ${filter}
+    <div class="overview-grid">${performance("Scores by codebase", "codebase", runs)}${performance("Scores by model", "model", runs)}</div>
+    <section><div class="section-heading"><h2>Recent test runs</h2><a href="#runs" class="small">All test runs</a></div>
+    ${runTable(runs.slice(0, 8))}</section>`;
+}
+
+function promptList() {
+  const create = button("New prompt", "new-prompt", undefined, "primary");
+  return heading("Prompts", "Write the task agents receive, then compare installation and communication scores across runs.", create) +
+    (!state.prompts.length ? empty("No prompts yet", "Add a prompt to start evaluating agents.") :
+      `<div class="table-wrap"><table><thead><tr><th scope="col">Prompt</th><th scope="col">Test runs</th>
+      <th scope="col">Overall score</th><th scope="col">Actions</th></tr></thead><tbody>
+      ${state.prompts.map((prompt) => {
+        const scoredRuns = state.runs.filter((run) => String(run.prompt_id) === String(prompt.id));
+        return `<tr><td><strong>${escape(prompt.name)}</strong>${prompt.revision ? ` <span class="muted small">v${escape(prompt.revision)}</span>` : ""}</td>
+          <td>${escape(prompt.runs_count ?? scoredRuns.length)}</td>
+          <td class="scored">${score(prompt.overall_score)}</td>
+          <td><div class="detail-meta">${button("Edit", "edit-prompt", prompt.id)}${button("Run test", "run-prompt", prompt.id)}</div></td></tr>`;
+      }).join("")}</tbody></table></div>`);
+}
+
+function repoLink(codebase, tail = "") {
+  try {
+    const url = new URL(codebase.repoUrl);
+    if (url.origin === "https://github.com" && !url.search && !url.hash) return escape(url.href.replace(/\/$/, "") + tail);
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function catalog() {
+  return heading("Codebases", "Inspect each pinned project’s expected conversions and the source files behind them.") +
+    `<div class="catalog-grid">${state.catalog.map((base) => {
+      const repo = repoLink(base, `/tree/${encodeURIComponent(base.repoRef)}`);
+      return `<article class="card">
+        <div class="card-header"><div><h2>${escape(base.name)}</h2>
+          ${base.platform ? `<span class="muted small">${escape(base.platform)} · </span>` : ""}
+          ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}</div>
+          ${button("Run test", "run-codebase", base.name)}</div>
+        ${base.eventRequirements.map((requirement) => {
+          const requiresEvent = requirement.scenarios.some((scenario) => scenario.expectedCount > 0);
+          return `<details><summary>${escape(requirement.event)}${requiresEvent ? "" : ' <span class="pill">Must not fire</span>'}</summary>
+            <dl class="scenarios">${requirement.scenarios.map((scenario) => `
+              <div><dt>${escape(scenario.expectedCount)}×</dt><dd>${escape(scenario.when)}</dd></div>`).join("")}</dl>
+            <ul class="source-list">${requirement.evidence.map((file) => {
+              const link = repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${file.split("/").map(encodeURIComponent).join("/")}`);
+              return `<li>${link ? `<a href="${link}">${escape(file)}</a>` : escape(file)}</li>`;
+            }).join("")}</ul>
+          </details>`;
+        }).join("")}
+      </article>`;
+    }).join("")}</div>`;
+}
+
+function findingsList(findings, type) {
+  if (!findings?.length) return '<p class="muted small">No findings recorded.</p>';
+  return `<ul class="summary-list">${findings.map((item) => {
+    const label = type === "messages" ? item.expected || item.id : item.event || item.id;
+    const evidence = item.quote || item.evidence;
+    const citation = typeof evidence === "string" ? evidence : evidence ? JSON.stringify(evidence) : "";
+    return `<li>
+      <div class="label-line"><strong>${escape(label)}</strong>${pill(item.verdict)}</div>
+      ${type === "checks" && item.expected ? `<p>${escape(item.expected)}</p>` : ""}
+      ${item.reason ? `<p class="muted">${escape(item.reason)}</p>` : ""}
+      ${citation ? `<blockquote>${escape(citation)}</blockquote>` : ""}
+    </li>`;
+  }).join("")}</ul>`;
+}
+
+function artifact(title, value) {
+  if (!value) return "";
+  return `<details><summary>${escape(title)}</summary>
+    <pre>${escape(typeof value === "string" ? value : JSON.stringify(value, null, 2))}</pre></details>`;
+}
+
+function runDetail(run) {
+  if (!run) return '<p class="muted loading">Loading test run…</p>';
+  const evidence = run.evidence || {};
+  const result = run.result || {};
+  const messages = Array.isArray(evidence.transcript)
+    ? evidence.transcript.filter((event) => event.payload?.type === "agent_message" && typeof event.payload.text === "string")
+      .map((event) => event.payload.text).join("\n\n")
+    : "";
+  const canEvaluate = Boolean(evidence.gauge_run_id || evidence.transcript || evidence.diff)
+    && !activeStatuses.has(run.status);
+  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.prompt_name} · v${run.prompt_revision}` : run.prompt_name,
+    canEvaluate ? button(run.result ? "Re-evaluate" : "Evaluate run", "evaluate", run.id, "primary") : "")}
+    <div class="card">
+      <div class="detail-meta">${pill(run.status)}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
+        <time class="muted small">${escape(date(run.created_at))}</time>
+        ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
+      </div>
+      <div class="scores">
+        <div class="score"><span class="muted small">Installation</span><strong>${score(run.installation_score)}</strong></div>
+        <div class="score"><span class="muted small">Clarity</span><strong>${score(run.clarity_score)}</strong></div>
+      </div>
+      ${run.error ? `<p class="error">${escape(run.error)}</p>` : ""}
+      ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
+    </div>
+    <div class="detail-grid spaced">
+      <section class="card"><h2>Installation checks</h2>${findingsList(result.checks, "checks")}</section>
+      <section class="card"><h2>Communication checks</h2>${findingsList(result.messages, "messages")}</section>
+    </div>
+    <section class="card artifacts spaced"><div class="section-heading"><h2>Run evidence</h2></div>
+      ${artifact("Prompt as run", run.prompt_text)}${artifact("Messages to the user", messages)}
+      ${artifact("Agent transcript", evidence.transcript)}${artifact("Installation diff", evidence.diff)}
+      ${!run.prompt_text && !evidence.transcript && !evidence.diff ? '<p class="muted small">Evidence will appear when the harness completes.</p>' : ""}
+    </section>`;
+}
+
+let lastMarkup = "";
+
+function render() {
+  const { page, id } = route();
+  $("#breadcrumb").textContent = pages[page];
+  for (const link of document.querySelectorAll("[data-nav]")) {
+    if (link.dataset.nav === page) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (!state.loaded) return;
+  let markup;
+  if (page === "prompts") markup = promptList();
+  else if (page === "codebases") markup = catalog();
+  else if (page === "runs") markup = id
+    ? runDetail(String(state.detail?.id) === id ? state.detail : null)
+    : heading("Test runs", "Review simulation status, installation evidence, and the agent’s communication.") + runTable(state.runs);
+  else markup = overview();
+  if (markup !== lastMarkup) {
+    const focusedFilter = document.activeElement?.id === "score-filter";
+    $("#page").innerHTML = markup;
+    if (focusedFilter) $("#score-filter")?.focus();
+    lastMarkup = markup;
+  }
+}
+
+let refreshCount = 0;
+
+async function refresh() {
+  const request = ++refreshCount;
+  const { page, id } = route();
+  const detailPath = page === "runs" && id && /^[a-zA-Z0-9_-]+$/.test(id) ? `/api/runs/${id}` : null;
+  try {
+    const [catalogData, prompts, runs, detail] = await Promise.all([
+      state.loaded ? state.catalog : api("/api/catalog"),
+      api("/api/prompts"),
+      api("/api/runs"),
+      detailPath ? api(detailPath) : null,
+    ]);
+    if (request !== refreshCount) return;
+    Object.assign(state, { catalog: catalogData, prompts, runs, detail, loaded: true });
+    render();
+  } catch (error) {
+    if (request !== refreshCount) return;
+    notice(error.message, true);
+    if (!state.loaded) $("#page").innerHTML = empty("Workspace unavailable", "Refresh the page once the local server is running.");
+  }
+}
+
+function selectOptions(values, selected = "") {
+  return values.map(([value, label]) =>
+    `<option value="${escape(value)}" ${String(value) === String(selected) ? "selected" : ""}>${escape(label)}</option>`
+  ).join("");
+}
+
+let submitEditor;
+function showEditor(title, fields, submitLabel, action) {
+  $("#editor-title").textContent = title;
+  $("#editor-fields").innerHTML = fields;
+  $("#editor-submit").textContent = submitLabel;
+  $("#editor-error").hidden = true;
+  submitEditor = action;
+  $("#editor").showModal();
+}
+
+function editPrompt(id) {
+  const prompt = state.prompts.find((item) => String(item.id) === id);
+  showEditor(prompt ? "Edit prompt" : "New prompt", `
+    <label>Name<input name="name" required maxlength="120" value="${escape(prompt?.name)}" autofocus></label>
+    <label>Prompt<textarea name="text" required maxlength="30000" rows="11" aria-describedby="prompt-variables">${escape(prompt?.text)}</textarea></label>
+    <p class="muted small" id="prompt-variables">Use <code>{{advertiser}}</code> and <code>{{platform}}</code> for values supplied at run time.</p>
+  `, "Save prompt", async (fields) => {
+    await api("/api/prompts", prompt ? { ...fields, id: prompt.id } : fields);
+    location.hash = "#prompts";
+    notice("Prompt saved.");
+  });
+}
+
+function startRun(promptId, codebaseName) {
+  if (!state.loaded) return;
+  if (!state.prompts.length) {
+    editPrompt();
+    return;
+  }
+  showEditor("New test run", `
+    <label>Prompt<select name="prompt_id" required autofocus>${selectOptions(state.prompts.map((p) => [p.id, p.name]), promptId)}</select></label>
+    <fieldset><legend>Codebases</legend><div class="choices">
+      ${state.catalog.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
+        ${base.name === codebaseName || !codebaseName && index === 0 ? "checked" : ""}> ${escape(base.name)}</label>`).join("")}
+    </div></fieldset>
+    <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
+    <label>Agent<select name="agent" required>
+      <option value="CODEX_CLI">Codex</option>
+      <option value="CLAUDE_CODE">Claude Code</option>
+      <option value="PI">Pi</option>
+      <option value="OPENCODE">OpenCode</option>
+    </select></label>
+    <label>Model<input name="model" required placeholder="Model ID, e.g. gpt-5.4" maxlength="120"></label>
+  `, "Start test run", async (fields) => {
+    const prompt = state.prompts.find((item) => String(item.id) === fields.prompt_id);
+    const selected = [...$("#editor-fields").querySelectorAll('[name="codebase"]:checked:not(:disabled)')];
+    if (!selected.length) throw new Error("Select at least one codebase.");
+    // Send all choices before reporting any errors so partial success remains visible.
+    const runs = await Promise.allSettled(selected.map(({ value }) => api("/api/runs", {
+      ...fields, prompt_id: prompt.id, codebase: value,
+    })));
+    const queued = [];
+    const failures = [];
+    runs.forEach((result, index) => {
+      const checkbox = selected[index];
+      if (result.status === "fulfilled") {
+        queued.push(result.value);
+        checkbox.checked = false;
+        checkbox.disabled = true;
+      } else {
+        failures.push(`${checkbox.value}: ${result.reason.message}`);
+      }
+    });
+    if (failures.length) {
+      if (queued.length) {
+        notice(`${queued.length} test run(s) queued.`);
+        refresh();
+      }
+      throw new Error(failures.join("\n"));
+    }
+    location.hash = queued.length === 1 ? `#runs/${encodeURIComponent(queued[0].id)}` : "#runs";
+    notice(queued.length === 1 ? "Test run queued." : `${queued.length} test runs queued.`);
+  });
+}
+
+$("#editor-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fields = Object.fromEntries(new FormData(event.currentTarget));
+  const submit = $("#editor-submit");
+  submit.disabled = true;
+  $("#editor-error").hidden = true;
+  try {
+    await submitEditor(fields);
+    $("#editor").close();
+    await refresh();
+  } catch (error) {
+    $("#editor-error").textContent = error.message;
+    $("#editor-error").hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id === "score-filter") {
+    state.promptFilter = event.target.value;
+    render();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const element = event.target.closest("[data-action]");
+  if (!element) return;
+  const { action, id } = element.dataset;
+  if (action === "new-run") startRun();
+  if (action === "run-prompt") startRun(id);
+  if (action === "run-codebase") startRun(undefined, id);
+  if (action === "new-prompt" || action === "edit-prompt") editPrompt(id);
+  if (action === "close-dialog") $("#editor").close();
+  if (action === "evaluate") {
+    showEditor("Evaluate test run", `
+      <label>Judge model<input name="model" maxlength="120" placeholder="Use the local Codex default"></label>
+    `, "Start evaluation", async ({ model }) => {
+      await api(`/api/runs/${encodeURIComponent(id)}/evaluate`, model.trim() ? { model: model.trim() } : {});
+      notice("Evaluation queued.");
+    });
+  }
+});
+
+window.addEventListener("hashchange", () => {
+  render();
+  refresh();
+});
+
+render();
+refresh();
+setInterval(() => {
+  if (state.runs.some((run) => activeStatuses.has(run.status))) refresh();
+}, 3000);
