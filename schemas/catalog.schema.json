@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pinned codebases and event requirements",
+  "type": "array",
+  "items": { "$ref": "#/$defs/codebase" },
+  "$defs": {
+    "codebase": {
+      "description": "An evaluation target. This object is also saved on each run as a requirements snapshot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "platform", "repoUrl", "repoRef", "requirementsVersion", "eventRequirements"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "description": "Website platform inserted into the prompt if it uses the platform placeholder." },
+        "repoUrl": { "type": "string", "format": "uri" },
+        "repoRef": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+        "requirementsVersion": { "type": "integer", "minimum": 1 },
+        "eventRequirements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event", "scenarios", "evidence"],
+            "properties": {
+              "event": { "type": "string", "minLength": 1 },
+              "scenarios": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["when", "expectedCount"],
+                  "properties": {
+                    "when": { "type": "string", "minLength": 1 },
+                    "expectedCount": { "type": "integer", "minimum": 0 }
+                  }
+                }
+              },
+              "evidence": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Paths relative to the pinned checkout, identifying the source or test supporting the scenario.",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
