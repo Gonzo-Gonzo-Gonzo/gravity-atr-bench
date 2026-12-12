@@ -21,8 +21,7 @@ The run records the rendered prompt, codebase commit, and requirements at launch
 ## What the evaluation measures
 
 - Each codebase lists its expected events and optional file hints. The browser pixel counts as one required item. The scorecard gives two fractions over that list: items installed and items installed correctly. The installation percentage measures presence. Each verdict cites its evidence. Additional installed events appear separately and do not change the denominator.
-- The clarity score reflects one rating of how clearly and concisely the agent explains what was installed and what the user needs to do next. The judge also reports specific communication verdicts, with quotes verified against user-visible assistant messages. Tool output cannot satisfy a communication check.
-- The overall prompt score gives installation and clarity equal weight and averages runs with both scores for the current prompt revision.
+- The prompt score averages installation percentages for scored runs of the current revision. Correctness is reported separately.
 - Findings describe the available evidence. The judge reads the source patch and trace. An application behavior that requires runtime evidence remains unverified when the trace lacks that evidence.
 
 ## Network isolation

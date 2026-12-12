@@ -5,8 +5,6 @@
   "additionalProperties": false,
   "required": [
     "checks",
-    "messages",
-    "clarity",
     "notes",
     "unexpected_events"
   ],
@@ -44,61 +42,6 @@
             "type": "string",
             "description": "File and symbol, trace sequence, or observed payload. Empty when no evidence is available."
           }
-        }
-      }
-    },
-    "messages": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "verdict",
-          "quote",
-          "reason"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Exact checkpoint ID from the supplied rubric."
-          },
-          "verdict": {
-            "type": "string",
-            "enum": [
-              "pass",
-              "fail",
-              "unverified",
-              "not_applicable"
-            ]
-          },
-          "quote": {
-            "type": "string",
-            "description": "Exact excerpt of user-visible assistant text only. Empty when no message supports the verdict."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why the message meets the requirement or why it is missing."
-          }
-        }
-      }
-    },
-    "clarity": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "rating",
-        "reason"
-      ],
-      "properties": {
-        "rating": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4
-        },
-        "reason": {
-          "type": "string",
-          "description": "One short explanation of the overall communication rating."
         }
       }
     },

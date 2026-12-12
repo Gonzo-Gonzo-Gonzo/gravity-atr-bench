@@ -34,14 +34,13 @@ CREATE TABLE IF NOT EXISTS runs (
     evidence_json TEXT CHECK (json_valid(evidence_json)),
     result_json TEXT CHECK (json_valid(result_json)),
     installation_score INTEGER CHECK (installation_score BETWEEN 0 AND 100),
-    clarity_score INTEGER CHECK (clarity_score BETWEEN 0 AND 100),
     error TEXT
 ) STRICT;
 """
 
 RUN_SUMMARY = """
 id, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
-created_at, installation_score, clarity_score, error,
+created_at, installation_score, error,
 json_extract(result_json, '$.event_counts.expected') AS expected_count,
 json_extract(result_json, '$.event_counts.installed') AS installed_count,
 json_extract(result_json, '$.event_counts.correct') AS correct_count,
@@ -113,8 +112,7 @@ class Store:
         with self.connection() as db:
             return [dict(row) for row in db.execute("""
                 SELECT p.*, count(r.id) AS runs_count,
-                       round(avg(CASE WHEN r.installation_score IS NOT NULL AND r.clarity_score IS NOT NULL
-                           THEN (r.installation_score + r.clarity_score) / 2.0 END)) AS overall_score
+                       round(avg(r.installation_score)) AS overall_score
                 FROM prompts p LEFT JOIN runs r
                     ON p.id = r.prompt_id AND p.revision = r.prompt_revision
                 GROUP BY p.id ORDER BY p.id DESC
@@ -168,6 +166,10 @@ class Store:
         for field in ("requirements", "evidence", "result"):
             value = result.pop(f"{field}_json")
             result[field] = json.loads(value) if value is not None else None
+        if result["result"] is not None:
+            fields = ("event_counts", "unexpected_events", "installation_score", "checks",
+                      "notes", "rubric_version", "judge_model")
+            result["result"] = {key: result["result"][key] for key in fields if key in result["result"]}
         return result
 
     def transition(self, run_id, allowed, status):
@@ -188,9 +190,9 @@ class Store:
     def save_evaluation(self, run_id, result):
         with self.connection() as db:
             db.execute("""
-                UPDATE runs SET result_json = ?, installation_score = ?, clarity_score = ?,
+                UPDATE runs SET result_json = ?, installation_score = ?,
                     status = 'complete', error = NULL WHERE id = ?
-            """, (json.dumps(result), result["installation_score"], result["clarity_score"], run_id))
+            """, (json.dumps(result), result["installation_score"], run_id))
 
     def save_error(self, run_id, status, error):
         with self.connection() as db:

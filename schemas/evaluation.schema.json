@@ -5,10 +5,7 @@
   "additionalProperties": false,
   "required": [
     "installation_score",
-    "clarity_score",
-    "clarity",
     "checks",
-    "messages",
     "notes",
     "judge_model",
     "rubric_version",
@@ -24,65 +21,6 @@
       "minimum": 0,
       "maximum": 100,
       "description": "Installed expected items divided by total expected items, as a percentage."
-    },
-    "clarity_score": {
-      "type": [
-        "integer",
-        "null"
-      ],
-      "minimum": 0,
-      "maximum": 100,
-      "description": "Overall clarity rating scaled to a percentage, zero for an available transcript without assistant messages, or null for missing transcript."
-    },
-    "clarity": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "rating",
-            "reason"
-          ],
-          "properties": {
-            "rating": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4
-            },
-            "reason": {
-              "type": "string",
-              "description": "One short explanation of the overall communication rating."
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "directness",
-            "specificity",
-            "accuracy"
-          ],
-          "properties": {
-            "directness": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4
-            },
-            "specificity": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4
-            },
-            "accuracy": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4
-            }
-          },
-          "description": "Historical three-part clarity grade."
-        }
-      ]
     },
     "checks": {
       "type": "array",
@@ -128,47 +66,6 @@
           "expected": {
             "type": "string",
             "description": "Expected tested behavior."
-          }
-        }
-      }
-    },
-    "messages": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "verdict",
-          "quote",
-          "reason",
-          "expected"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Exact checkpoint ID from the supplied rubric."
-          },
-          "verdict": {
-            "type": "string",
-            "enum": [
-              "pass",
-              "fail",
-              "unverified",
-              "not_applicable"
-            ]
-          },
-          "quote": {
-            "type": "string",
-            "description": "Exact excerpt of user-visible assistant text only. Empty when no message supports the verdict."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why the message meets the requirement or why it is missing."
-          },
-          "expected": {
-            "type": "string",
-            "description": "User-visible communication required when applicable."
           }
         }
       }

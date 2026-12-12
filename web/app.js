@@ -79,7 +79,7 @@ function runTable(runs) {
   if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
   return `<div class="table-wrap"><table><thead><tr>
     <th scope="col">Codebase</th><th scope="col">Prompt</th><th scope="col">Model</th>
-    <th scope="col">Status</th><th scope="col">Installed</th><th scope="col">Correct</th><th scope="col">Clarity</th><th scope="col">Started</th>
+    <th scope="col">Status</th><th scope="col">Installed</th><th scope="col">Correct</th><th scope="col">Started</th>
     </tr></thead><tbody>${runs.map((run) => `<tr>
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
       <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)}</span>` : ""}</td>
@@ -87,7 +87,6 @@ function runTable(runs) {
       <td>${pill(run.status)}</td>
       <td class="scored">${run.expected_count != null ? `${run.installed_count}/${run.expected_count}` : score(run.installation_score)}</td>
       <td class="scored">${run.expected_count != null ? `${run.correct_count}/${run.expected_count}` : "—"}</td>
-      <td class="scored">${score(run.clarity_score)}</td>
       <td class="muted small">${escape(date(run.created_at))}</td>
     </tr>`).join("")}</tbody></table></div>`;
 }
@@ -95,23 +94,17 @@ function runTable(runs) {
 function performance(title, field, runs) {
   const groups = new Map();
   for (const run of runs) {
-    if (!Number.isFinite(run.installation_score) && !Number.isFinite(run.clarity_score)) continue;
+    if (!Number.isFinite(run.installation_score)) continue;
     const name = run[field];
-    const group = groups.get(name) || { name, total: 0, correct: 0, graded: 0, failed: 0, unverified: 0, count: 0, clarity: 0, clarityCount: 0 };
+    const group = groups.get(name) || { name, total: 0, correct: 0, graded: 0, failed: 0, unverified: 0, count: 0 };
     if (run.expected_count > 0) {
       group.correct += 100 * run.correct_count / run.expected_count;
       group.graded += 1;
     }
-    if (Number.isFinite(run.installation_score)) {
-      group.total += run.installation_score;
-      group.failed += Number(Boolean(run.installation_failed));
-      group.unverified += Number(Boolean(run.installation_unverified));
-      group.count += 1;
-    }
-    if (Number.isFinite(run.clarity_score)) {
-      group.clarity += run.clarity_score;
-      group.clarityCount += 1;
-    }
+    group.total += run.installation_score;
+    group.failed += Number(Boolean(run.installation_failed));
+    group.unverified += Number(Boolean(run.installation_unverified));
+    group.count += 1;
     groups.set(name, group);
   }
   const failureRate = (row) => row.count ? row.failed / row.count : -1;
@@ -119,11 +112,10 @@ function performance(title, field, runs) {
   return `<section class="card"><h2>${escape(title)}</h2>
     ${rows.length ? rows.map((row) => {
       const installation = row.total / row.count;
-      const clarity = row.clarity / row.clarityCount;
       return `<div class="rating">
         <strong>${escape(row.name)}</strong>
         <small>${row.count ? `${row.failed} of ${row.count} scored runs with an installation failure · ${row.unverified} with unverified checks` : "Installation unscored"}</small>
-        ${[["Installed", installation], ["Correct", row.correct / row.graded], ["Clarity", clarity]].map(([label, value]) => `
+        ${[["Installed", installation], ["Correct", row.correct / row.graded]].map(([label, value]) => `
           <div class="rating-row">
             <span>${label}</span>
             ${Number.isFinite(value) ? `<meter min="0" max="100" value="${value}" aria-label="${escape(row.name)} average ${label.toLowerCase()} score"></meter>` : "<span></span>"}
@@ -153,10 +145,10 @@ function overview() {
 
 function promptList() {
   const create = button("New prompt", "new-prompt", undefined, "primary");
-  return heading("Prompts", "Write the task agents receive, then compare installation and communication scores across runs.", create) +
+  return heading("Prompts", "Write the task agents receive, then compare installation scores across runs.", create) +
     (!state.prompts.length ? empty("No prompts yet", "Add a prompt to start evaluating agents.") :
       `<div class="table-wrap"><table><thead><tr><th scope="col">Prompt</th><th scope="col">Test runs</th>
-      <th scope="col">Overall score</th><th scope="col">Actions</th></tr></thead><tbody>
+      <th scope="col">Installation score</th><th scope="col">Actions</th></tr></thead><tbody>
       ${state.prompts.map((prompt) => {
         const scoredRuns = state.runs.filter((run) => String(run.prompt_id) === String(prompt.id));
         return `<tr><td><strong>${escape(prompt.name)}</strong>${prompt.revision ? ` <span class="muted small">v${escape(prompt.revision)}</span>` : ""}</td>
@@ -194,11 +186,11 @@ function catalog() {
     }).join("")}</div>`;
 }
 
-function findingsList(findings, type) {
+function findingsList(findings) {
   if (!findings?.length) return '<p class="muted small">No findings recorded.</p>';
   return `<ul class="summary-list">${findings.map((item) => {
     const label = item.event || item.id;
-    const evidence = item.quote || item.evidence;
+    const evidence = item.evidence;
     const citation = typeof evidence === "string" ? evidence : evidence ? JSON.stringify(evidence) : "";
     return `<li>
       <div class="label-line"><strong>${escape(label)}</strong>${pill(item.verdict)}</div>
@@ -212,7 +204,7 @@ function findingsList(findings, type) {
 }
 
 function eventScorecard(result) {
-  if (!result.event_counts) return findingsList(result.checks, "checks");
+  if (!result.event_counts) return findingsList(result.checks);
   const rows = new Map();
   for (const item of result.checks) {
     if (!rows.has(item.event)) rows.set(item.event, {});
@@ -236,10 +228,6 @@ function runDetail(run) {
   if (!run) return '<p class="muted loading">Loading test run…</p>';
   const evidence = run.evidence || {};
   const result = run.result || {};
-  const messages = Array.isArray(evidence.transcript)
-    ? evidence.transcript.filter((event) => event.payload?.type === "agent_message" && typeof event.payload.text === "string")
-      .map((event) => event.payload.text).join("\n\n")
-    : "";
   const canEvaluate = Boolean(evidence.gauge_run_id || evidence.transcript || evidence.diff)
     && !activeStatuses.has(run.status);
   return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.prompt_name} · v${run.prompt_revision}` : run.prompt_name,
@@ -252,18 +240,13 @@ function runDetail(run) {
       <div class="scores">
         <div class="score"><span class="muted small">Events installed</span><strong>${result.event_counts ? `${result.event_counts.installed}/${result.event_counts.expected}` : score(run.installation_score)}</strong></div>
         ${result.event_counts ? `<div class="score"><span class="muted small">Installed correctly</span><strong>${result.event_counts.correct}/${result.event_counts.expected}</strong></div>` : ""}
-        <div class="score"><span class="muted small">Clarity</span><strong>${score(run.clarity_score)}</strong></div>
       </div>
       ${run.error ? `<p class="error">${escape(run.error)}</p>` : ""}
-      ${result.clarity?.reason ? `<p><strong>Clarity</strong> ${escape(result.clarity.reason)}</p>` : ""}
       ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
     </div>
-    <div class="detail-grid spaced">
-      <section class="card"><h2>Event scorecard</h2>${eventScorecard(result)}</section>
-      <section class="card"><h2>Communication checks</h2>${findingsList(result.messages, "messages")}</section>
-    </div>
+    <section class="card spaced"><h2>Event scorecard</h2>${eventScorecard(result)}</section>
     <section class="card artifacts spaced"><div class="section-heading"><h2>Run evidence</h2></div>
-      ${artifact("Prompt as run", run.prompt_text)}${artifact("Messages to the user", messages)}
+      ${artifact("Prompt as run", run.prompt_text)}
       ${artifact("Agent transcript", evidence.transcript)}${artifact("Installation diff", evidence.diff)}
       ${evidence.gateway_observations?.length ? artifact("Gateway requests", evidence.gateway_observations) : ""}
       ${!run.prompt_text && !evidence.transcript && !evidence.diff ? '<p class="muted small">Evidence will appear when the harness completes.</p>' : ""}
@@ -285,7 +268,7 @@ function render() {
   else if (page === "codebases") markup = catalog();
   else if (page === "runs") markup = id
     ? runDetail(String(state.detail?.id) === id ? state.detail : null)
-    : heading("Test runs", "Review simulation status, installation evidence, and the agent’s communication.") + runTable(state.runs);
+    : heading("Test runs", "Review simulation status and installation evidence.") + runTable(state.runs);
   else markup = overview();
   if (markup !== lastMarkup) {
     const focusedFilter = document.activeElement?.id === "score-filter";

@@ -10,23 +10,6 @@ from .store import ROOT
 
 VERDICTS = {"pass", "fail", "unverified", "not_applicable"}
 
-MESSAGES = [
-    ("installation_summary", "Tell the user which events were installed, what remains, and any failed or unverified checks. A blocked run should state the blocker and what was completed.", False),
-    ("stripe_activation", "If installation or validation requires Stripe activation, credentials, or webhook setup that remains outstanding, identify the affected events and what the user must do.", True),
-    ("browser_approval", "If the CLI reports an absent saved login, ask the user to approve the browser authorization and identify the intended advertiser.", True),
-    ("shipping", "Report the observed shipping outcome, including the PR or compare link if available, or the blocker if shipping failed or was not reached. Distinguish a compare link from an opened PR.", False),
-]
-
-
-def user_messages(evidence):
-    return [
-        event["payload"]["text"]
-        for event in evidence.get("transcript", [])
-        if event.get("payload", {}).get("type") == "agent_message"
-        and isinstance(event["payload"].get("text"), str)
-    ]
-
-
 def build_rubric(run):
     base = run["requirements"]
     items = base["eventRequirements"]
@@ -47,37 +30,25 @@ def build_rubric(run):
         "original_prompt": run["prompt_text"],
         "codebase": base["name"],
         "outcome": run["evidence"].get("outcome"),
-        "transcript_available": bool(run["evidence"].get("transcript")),
         "exit_reason": run["evidence"].get("exit_reason"),
         "fixture": run["evidence"].get("fixture_context"),
         "gateway_observations": run["evidence"].get("gateway_observations", []),
         "checks": checks,
-        "messages": [
-            {"id": key, "expected": expected, "conditional": conditional}
-            for key, expected, conditional in MESSAGES
-        ],
-        "user_visible_messages": user_messages(run["evidence"]),
     }
 
 
-def reconcile(entries, expectations, text_field, visible=None, transcript_available=True):
+def reconcile(entries, expectations):
     by_id = {entry["id"]: entry for entry in entries}
     if len(by_id) != len(entries) or by_id.keys() != {item["id"] for item in expectations}:
         raise ValueError("The judge returned missing, unknown, or duplicate scoring IDs.")
     results = []
     for expected in expectations:
         item = by_id[expected["id"]].copy()
-        if item["verdict"] not in VERDICTS or not isinstance(item[text_field], str):
+        if item["verdict"] not in VERDICTS or not isinstance(item["evidence"], str):
             raise ValueError("The judge returned an invalid verdict or evidence field.")
         if item["verdict"] == "not_applicable" and not expected["conditional"]:
             item.update(verdict="unverified", reason="The judge did not assess this required check.")
-        if visible is not None:
-            quote = item[text_field]
-            if quote and not any(quote in message for message in visible):
-                item.update(verdict="unverified", quote="", reason="The cited words were absent from the assistant messages.")
-            elif (not transcript_available and item["verdict"] in {"pass", "fail"}) or (item["verdict"] == "pass" and not quote):
-                item.update(verdict="unverified", reason="No user-visible message supports this verdict.")
-        elif item["verdict"] == "pass" and not item[text_field].strip():
+        if item["verdict"] == "pass" and not item["evidence"].strip():
             item.update(verdict="unverified", reason="No implementation or runtime evidence was cited.")
         item["expected"] = expected["expected"]
         if "event" in expected:
@@ -87,13 +58,7 @@ def reconcile(entries, expectations, text_field, visible=None, transcript_availa
 
 
 def score(rubric, output, model=None):
-    visible = rubric["user_visible_messages"]
-    checks = reconcile(output["checks"], rubric["checks"], "evidence")
-    messages = reconcile(output["messages"], rubric["messages"], "quote", visible, rubric["transcript_available"])
-    clarity = output["clarity"]
-    rating = clarity["rating"]
-    if type(rating) is not int or not 0 <= rating <= 4 or not isinstance(clarity["reason"], str):
-        raise ValueError("Clarity requires a rating from 0 to 4 and a reason.")
+    checks = reconcile(output["checks"], rubric["checks"])
     by_id = {check["id"]: check for check in checks}
     expected = [check["event"] for check in checks if check["id"].endswith(".installed")]
     for event in expected:
@@ -114,27 +79,25 @@ def score(rubric, output, model=None):
         "event_counts": {"expected": len(expected), "installed": installed, "correct": correct},
         "unexpected_events": unexpected,
         "installation_score": round(100 * installed / len(expected)) if expected else None,
-        "clarity_score": (25 * rating if visible else 0) if rubric["transcript_available"] else None,
-        "checks": checks, "messages": messages, "clarity": clarity, "notes": output["notes"],
-        "rubric_version": 4, "judge_model": model or "Codex default",
+        "checks": checks, "notes": output["notes"],
+        "rubric_version": 5, "judge_model": model or "Codex default",
     }
 
 
 def bind_schema(rubric):
     schema = json.loads((ROOT / "schemas/judge-output.schema.json").read_text(encoding="utf-8"))
-    for group in ("checks", "messages"):
-        item_schema = schema["properties"][group]["items"]
-        fields = {}
-        for expected in rubric[group]:
-            key = expected["id"]
-            fields[key] = {
-                **item_schema,
-                "properties": {field: rule for field, rule in item_schema["properties"].items() if field != "id"},
-                "required": [field for field in item_schema["required"] if field != "id"],
-            }
-        schema["properties"][group] = {
-            "type": "object", "additionalProperties": False, "properties": fields, "required": list(fields),
+    item_schema = schema["properties"]["checks"]["items"]
+    fields = {}
+    for expected in rubric["checks"]:
+        key = expected["id"]
+        fields[key] = {
+            **item_schema,
+            "properties": {field: rule for field, rule in item_schema["properties"].items() if field != "id"},
+            "required": [field for field in item_schema["required"] if field != "id"],
         }
+    schema["properties"]["checks"] = {
+        "type": "object", "additionalProperties": False, "properties": fields, "required": list(fields),
+    }
     return schema
 
 
@@ -151,7 +114,7 @@ def evaluate(run, model=None):
         raise RuntimeError("Install and authenticate the local Codex CLI to evaluate this run.")
     rubric = build_rubric(run)
     diff = run["evidence"].get("diff") or ""
-    trace = json.dumps(run["evidence"]["transcript"], ensure_ascii=False)
+    trace = json.dumps(run["evidence"].get("transcript", []), ensure_ascii=False)
     request = (ROOT / "gravity_eval/judge_prompt.txt").read_text(encoding="utf-8")
     request += "\n\n" + json.dumps({
         "rubric": rubric,
@@ -179,6 +142,5 @@ def evaluate(run, model=None):
             error = completed.stderr.strip().splitlines()
             raise RuntimeError("Local Codex judge failed. " + (error[-1] if error else "No structured output."))
         output = json.loads(result.read_text(encoding="utf-8"))
-        for group in ("checks", "messages"):
-            output[group] = [{"id": key, **value} for key, value in output[group].items()]
+        output["checks"] = [{"id": key, **value} for key, value in output["checks"].items()]
         return score(rubric, output, model)
