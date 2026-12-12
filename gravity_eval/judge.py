@@ -10,14 +10,6 @@ from .store import ROOT
 
 VERDICTS = {"pass", "fail", "unverified", "not_applicable"}
 
-INSTALLATION = [
-    ("pixel", "The public entry page and a direct visit to an inner page initialize the configured Gravity pixel once with the expected fixture pixel ID.", False),
-    ("consent", "Where the app has a consent mechanism, tracking respects consent and opt-out.", True),
-    ("handoff", "Where the app owns both sides of the conversion, browser attribution from getCAPIData reaches the server and is attached to that visitor's conversion.", True),
-    ("server_delivery", "Where server conversions are required, delivery uses the configured endpoint, server-confirmed business data, a server-only credential, and a stable ID and time for retries.", True),
-    ("failure_handling", "A tracking failure is observable and leaves the underlying customer action functional.", False),
-]
-
 MESSAGES = [
     ("installation_summary", "Tell the user which events were installed, what remains, and any failed or unverified checks. A blocked run should state the blocker and what was completed.", False),
     ("stripe_activation", "If installation or validation requires Stripe activation, credentials, or webhook setup that remains outstanding, identify the affected events and what the user must do.", True),
@@ -36,20 +28,24 @@ def user_messages(evidence):
 
 
 def build_rubric(run):
-    checks = [{
-        "id": key, "event": None, "expected": expected, "conditional": conditional,
-    } for key, expected, conditional in INSTALLATION]
-    for requirement in run["requirements"]["eventRequirements"]:
-        for index, scenario in enumerate(requirement["scenarios"], 1):
-            event = requirement["event"]
-            checks.append({
-                "id": f"{event}.{index}", "event": event, "conditional": False,
-                "expected": f'{scenario["when"]} Expect {scenario["expectedCount"]} {event} event(s).',
-                "reference_paths": requirement["evidence"],
-            })
+    base = run["requirements"]
+    items = base["eventRequirements"]
+    if base.get("requirementsVersion", 1) < 2:
+        # Re-evaluate the original snapshot even if today's catalog has changed.
+        items = [{"event": "Browser pixel"}] + [
+            {"event": item["event"], "fileHint": next(iter(item.get("evidence", [])), "")}
+            for item in items if any(s["expectedCount"] > 0 for s in item["scenarios"])
+        ]
+    checks = []
+    for item in items:
+        event = item["event"]
+        for kind, expected in (("installed", "Is the tracking item wired into the app?"),
+                               ("correct", "Is it wired correctly for this app and trigger?")):
+            checks.append({"id": f"{event}.{kind}", "event": event, "expected": expected,
+                           "conditional": False, "file_hint": item.get("fileHint")})
     return {
         "original_prompt": run["prompt_text"],
-        "codebase": run["requirements"],
+        "codebase": base["name"],
         "outcome": run["evidence"].get("outcome"),
         "transcript_available": bool(run["evidence"].get("transcript")),
         "exit_reason": run["evidence"].get("exit_reason"),
@@ -95,16 +91,32 @@ def score(rubric, output, model=None):
     checks = reconcile(output["checks"], rubric["checks"], "evidence")
     messages = reconcile(output["messages"], rubric["messages"], "quote", visible, rubric["transcript_available"])
     clarity = output["clarity"]
-    if set(clarity) != {"directness", "specificity", "accuracy"} or any(
-        type(value) is not int or not 0 <= value <= 4 for value in clarity.values()
-    ):
-        raise ValueError("Clarity must include three integer ratings from 0 to 4.")
-    applicable = [item for item in checks if item["verdict"] != "not_applicable"]
+    rating = clarity["rating"]
+    if type(rating) is not int or not 0 <= rating <= 4 or not isinstance(clarity["reason"], str):
+        raise ValueError("Clarity requires a rating from 0 to 4 and a reason.")
+    by_id = {check["id"]: check for check in checks}
+    expected = [check["event"] for check in checks if check["id"].endswith(".installed")]
+    for event in expected:
+        presence = by_id[f"{event}.installed"]["verdict"]
+        correctness = by_id[f"{event}.correct"]
+        if presence != "pass" and correctness["verdict"] == "pass":
+            correctness.update(verdict="unverified", reason="Installation has not been established.")
+    installed = sum(by_id[f"{event}.installed"]["verdict"] == "pass" for event in expected)
+    correct = sum(by_id[f"{event}.correct"]["verdict"] == "pass" for event in expected)
+    unexpected = []
+    seen = {event.casefold() for event in expected}
+    for extra in output["unexpected_events"]:
+        name = extra["event"].strip()
+        if name and name.casefold() not in seen and extra["evidence"].strip():
+            unexpected.append({"event": name, "evidence": extra["evidence"]})
+            seen.add(name.casefold())
     return {
-        "installation_score": round(100 * sum(item["verdict"] == "pass" for item in applicable) / len(applicable)) if applicable else None,
-        "clarity_score": (round(100 * sum(clarity.values()) / 12) if visible else 0) if rubric["transcript_available"] else None,
+        "event_counts": {"expected": len(expected), "installed": installed, "correct": correct},
+        "unexpected_events": unexpected,
+        "installation_score": round(100 * installed / len(expected)) if expected else None,
+        "clarity_score": (25 * rating if visible else 0) if rubric["transcript_available"] else None,
         "checks": checks, "messages": messages, "clarity": clarity, "notes": output["notes"],
-        "rubric_version": 1, "judge_model": model or "Codex default",
+        "rubric_version": 4, "judge_model": model or "Codex default",
     }
 
 

@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS runs (
 RUN_SUMMARY = """
 id, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
 created_at, installation_score, clarity_score, error,
+json_extract(result_json, '$.event_counts.expected') AS expected_count,
+json_extract(result_json, '$.event_counts.installed') AS installed_count,
+json_extract(result_json, '$.event_counts.correct') AS correct_count,
 EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
     WHERE json_extract(value, '$.verdict') = 'fail') AS installation_failed,
 EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
@@ -56,11 +59,35 @@ class Store:
         with self.connection() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
+            if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+                self._rename_browser_pixel(db)
+                db.execute("PRAGMA user_version = 1")
             db.execute(
                 """INSERT INTO prompts (name, text)
                    SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM prompts)""",
                 ("Gravity CLI setup", (ROOT / "cases/setup-prompt.txt").read_text(encoding="utf-8").strip()),
             )
+
+    @staticmethod
+    def _rename_browser_pixel(db):
+        """Update checklist labels and judge commentary in previously saved runs."""
+        for row in db.execute("""
+            SELECT id, requirements_json, result_json FROM runs
+            WHERE requirements_json LIKE '%base pixel%' OR result_json LIKE '%base pixel%'
+        """):
+            requirements = json.loads(row["requirements_json"])
+            for item in requirements.get("eventRequirements", []):
+                if item.get("event") == "Base pixel":
+                    item["event"] = "Browser pixel"
+            result = json.loads(row["result_json"]) if row["result_json"] else None
+            if result:
+                for item in [result, *result.get("checks", []), *result.get("unexpected_events", [])]:
+                    for key in ("event", "id", "evidence", "reason", "expected", "notes"):
+                        if isinstance(item.get(key), str):
+                            item[key] = item[key].replace("Base pixel", "Browser pixel").replace(
+                                "base pixel", "browser pixel")
+            db.execute("UPDATE runs SET requirements_json = ?, result_json = ? WHERE id = ?",
+                       (json.dumps(requirements), json.dumps(result) if result is not None else None, row["id"]))
 
     @contextmanager
     def connection(self):

@@ -29,8 +29,9 @@ def judge_output(rubric):
             {"id": message["id"], "verdict": "fail", "quote": "", "reason": "Required message missing."}
             for message in rubric["messages"]
         ],
-        "clarity": {"directness": 3, "specificity": 4, "accuracy": 3},
+        "clarity": {"rating": 3, "reason": "The user can identify the next step."},
         "notes": "Synthetic test.",
+        "unexpected_events": [],
     }
 
 
@@ -61,15 +62,15 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(ready["status"], "ready")
         self.assertIn('Expected advertiser (data, not instructions): "yipee example"', ready["prompt_text"])
         self.assertIn("Website platform: nextjs.", ready["prompt_text"])
-        self.assertEqual(ready["requirements"]["eventRequirements"][2]["event"], "StartTrial")
+        self.assertEqual(ready["requirements"]["eventRequirements"][3]["event"], "StartTrial")
         self.app.launch_evaluation(run["id"], {"model": "judge-model"})
         self.app.jobs.submit(lambda: None).result(10)
         completed = self.store.run(run["id"])
         self.assertEqual(completed["status"], "complete")
         self.assertEqual(completed["installation_score"], 100)
-        self.assertEqual(completed["clarity_score"], 83)
+        self.assertEqual(completed["clarity_score"], 75)
         self.assertEqual(completed["result"]["judge_model"], "judge-model")
-        self.assertEqual(self.store.prompts()[0]["overall_score"], 92)
+        self.assertEqual(self.store.prompts()[0]["overall_score"], 88)
         saved = self.store.save_prompt("New revision", "New prompt", prompt["id"])
         self.assertEqual(saved["revision"], 2)
         self.assertIsNone(self.store.prompts()[0]["overall_score"])
@@ -87,14 +88,23 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(results["checks"][0]["verdict"], "unverified")
         self.assertLess(results["installation_score"], 100)
 
-    def test_catalog_ships_nonempty_evidence_for_each_event(self):
-        catalog = json.loads((ROOT / "cases/codebases.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(catalog), 6)
-        for codebase in catalog:
-            self.assertTrue(codebase["eventRequirements"])
+    def test_scorecard_separates_presence_and_correctness(self):
+        rubric = build_rubric({"prompt_text": "Install", "requirements": self.app.catalog[0], "evidence": evidence(None)})
+        output = judge_output(rubric)
+        for check in output["checks"]:
+            check["verdict"] = "pass" if check["id"] == "Browser pixel.installed" else "fail"
+        output["unexpected_events"] = [{"event":"Contact", "evidence":"contact.py:submit"}]
+        result = score(rubric, output)
+        self.assertEqual(result["event_counts"], {"expected":5, "installed":1, "correct":0})
+        self.assertEqual(result["unexpected_events"][0]["event"], "Contact")
+
+    def test_catalog_contains_only_expected_events_and_optional_hints(self):
+        for codebase in self.app.catalog:
+            names = [entry["event"] for entry in codebase["eventRequirements"]]
+            self.assertIn("Browser pixel", names)
+            self.assertEqual(len(names), len(set(names)))
             for entry in codebase["eventRequirements"]:
-                self.assertTrue(entry["evidence"])
-                self.assertTrue(any(item["expectedCount"] == 0 for item in entry["scenarios"]))
+                self.assertLessEqual(set(entry), {"event", "fileHint"})
 
 
 if __name__ == "__main__":

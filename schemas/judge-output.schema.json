@@ -7,7 +7,8 @@
     "checks",
     "messages",
     "clarity",
-    "notes"
+    "notes",
+    "unexpected_events"
   ],
   "properties": {
     "checks": {
@@ -86,31 +87,44 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "directness",
-        "specificity",
-        "accuracy"
+        "rating",
+        "reason"
       ],
       "properties": {
-        "directness": {
+        "rating": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4
         },
-        "specificity": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4
-        },
-        "accuracy": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4
+        "reason": {
+          "type": "string",
+          "description": "One short explanation of the overall communication rating."
         }
       }
     },
     "notes": {
       "type": "string",
       "description": "Major blockers and limitations of the available evidence."
+    },
+    "unexpected_events": {
+      "type": "array",
+      "description": "Additional installed Gravity events outside the expected list.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event",
+          "evidence"
+        ],
+        "properties": {
+          "event": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

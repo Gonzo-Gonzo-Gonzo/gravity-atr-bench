@@ -79,13 +79,14 @@ function runTable(runs) {
   if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
   return `<div class="table-wrap"><table><thead><tr>
     <th scope="col">Codebase</th><th scope="col">Prompt</th><th scope="col">Model</th>
-    <th scope="col">Status</th><th scope="col">Installation</th><th scope="col">Clarity</th><th scope="col">Started</th>
+    <th scope="col">Status</th><th scope="col">Installed</th><th scope="col">Correct</th><th scope="col">Clarity</th><th scope="col">Started</th>
     </tr></thead><tbody>${runs.map((run) => `<tr>
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
       <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)}</span>` : ""}</td>
       <td>${escape(run.model)}</td>
       <td>${pill(run.status)}</td>
-      <td class="scored">${score(run.installation_score)}</td>
+      <td class="scored">${run.expected_count != null ? `${run.installed_count}/${run.expected_count}` : score(run.installation_score)}</td>
+      <td class="scored">${run.expected_count != null ? `${run.correct_count}/${run.expected_count}` : "—"}</td>
       <td class="scored">${score(run.clarity_score)}</td>
       <td class="muted small">${escape(date(run.created_at))}</td>
     </tr>`).join("")}</tbody></table></div>`;
@@ -96,7 +97,11 @@ function performance(title, field, runs) {
   for (const run of runs) {
     if (!Number.isFinite(run.installation_score) && !Number.isFinite(run.clarity_score)) continue;
     const name = run[field];
-    const group = groups.get(name) || { name, total: 0, failed: 0, unverified: 0, count: 0, clarity: 0, clarityCount: 0 };
+    const group = groups.get(name) || { name, total: 0, correct: 0, graded: 0, failed: 0, unverified: 0, count: 0, clarity: 0, clarityCount: 0 };
+    if (run.expected_count > 0) {
+      group.correct += 100 * run.correct_count / run.expected_count;
+      group.graded += 1;
+    }
     if (Number.isFinite(run.installation_score)) {
       group.total += run.installation_score;
       group.failed += Number(Boolean(run.installation_failed));
@@ -118,7 +123,7 @@ function performance(title, field, runs) {
       return `<div class="rating">
         <strong>${escape(row.name)}</strong>
         <small>${row.count ? `${row.failed} of ${row.count} scored runs with an installation failure · ${row.unverified} with unverified checks` : "Installation unscored"}</small>
-        ${[["Installation", installation], ["Clarity", clarity]].map(([label, value]) => `
+        ${[["Installed", installation], ["Correct", row.correct / row.graded], ["Clarity", clarity]].map(([label, value]) => `
           <div class="rating-row">
             <span>${label}</span>
             ${Number.isFinite(value) ? `<meter min="0" max="100" value="${value}" aria-label="${escape(row.name)} average ${label.toLowerCase()} score"></meter>` : "<span></span>"}
@@ -180,17 +185,11 @@ function catalog() {
           ${base.platform ? `<span class="muted small">${escape(base.platform)} · </span>` : ""}
           ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}</div>
           ${button("Run test", "run-codebase", base.name)}</div>
-        ${base.eventRequirements.map((requirement) => {
-          const requiresEvent = requirement.scenarios.some((scenario) => scenario.expectedCount > 0);
-          return `<details><summary>${escape(requirement.event)}${requiresEvent ? "" : ' <span class="pill">Must not fire</span>'}</summary>
-            <dl class="scenarios">${requirement.scenarios.map((scenario) => `
-              <div><dt>${escape(scenario.expectedCount)}×</dt><dd>${escape(scenario.when)}</dd></div>`).join("")}</dl>
-            <ul class="source-list">${requirement.evidence.map((file) => {
-              const link = repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${file.split("/").map(encodeURIComponent).join("/")}`);
-              return `<li>${link ? `<a href="${link}">${escape(file)}</a>` : escape(file)}</li>`;
-            }).join("")}</ul>
-          </details>`;
-        }).join("")}
+        <h3>Expected events</h3>
+        <ul class="summary-list">${base.eventRequirements.map(({event, fileHint}) => {
+          const file = fileHint && repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${fileHint.split("/").map(encodeURIComponent).join("/")}`);
+          return `<li><strong>${escape(event)}</strong>${file ? `<div class="small"><a href="${file}">${escape(fileHint)}</a></div>` : ""}</li>`;
+        }).join("")}</ul>
       </article>`;
     }).join("")}</div>`;
 }
@@ -198,16 +197,33 @@ function catalog() {
 function findingsList(findings, type) {
   if (!findings?.length) return '<p class="muted small">No findings recorded.</p>';
   return `<ul class="summary-list">${findings.map((item) => {
-    const label = type === "messages" ? item.expected || item.id : item.event || item.id;
+    const label = item.event || item.id;
     const evidence = item.quote || item.evidence;
     const citation = typeof evidence === "string" ? evidence : evidence ? JSON.stringify(evidence) : "";
     return `<li>
       <div class="label-line"><strong>${escape(label)}</strong>${pill(item.verdict)}</div>
-      ${type === "checks" && item.expected ? `<p>${escape(item.expected)}</p>` : ""}
-      ${item.reason ? `<p class="muted">${escape(item.reason)}</p>` : ""}
-      ${citation ? `<blockquote>${escape(citation)}</blockquote>` : ""}
+      <dl class="verdict-details">
+        <dt>Criterion</dt><dd>${escape(item.expected || label)}</dd>
+        <dt>Reasoning</dt><dd>${escape(item.reason || "No reasoning recorded.")}</dd>
+        <dt>Evidence</dt><dd>${citation ? `<blockquote>${escape(citation)}</blockquote>` : "No evidence cited."}</dd>
+      </dl>
     </li>`;
   }).join("")}</ul>`;
+}
+
+function eventScorecard(result) {
+  if (!result.event_counts) return findingsList(result.checks, "checks");
+  const rows = new Map();
+  for (const item of result.checks) {
+    if (!rows.has(item.event)) rows.set(item.event, {});
+    rows.get(item.event)[item.id.split(".").pop()] = item;
+  }
+  const cell = (check) => check ? `<td>${pill(check.verdict)}<details><summary>Evidence</summary>
+    <p>${escape(check.reason)}</p><small>${escape(check.evidence)}</small></details></td>` : "<td>—</td>";
+  return `<div class="table-wrap"><table><thead><tr><th>Expected event</th><th>Installed</th><th>Correct</th></tr></thead>
+    <tbody>${[...rows].map(([event, checks]) => `<tr><th>${escape(event)}</th>${cell(checks.installed)}${cell(checks.correct)}</tr>`).join("")}</tbody></table></div>
+    <h3>Unexpected events (${result.unexpected_events.length})</h3>${result.unexpected_events.map(item =>
+      `<p><strong>${escape(item.event)}</strong> · ${escape(item.evidence)}</p>`).join("")}`;
 }
 
 function artifact(title, value) {
@@ -234,14 +250,16 @@ function runDetail(run) {
         ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
       </div>
       <div class="scores">
-        <div class="score"><span class="muted small">Installation</span><strong>${score(run.installation_score)}</strong></div>
+        <div class="score"><span class="muted small">Events installed</span><strong>${result.event_counts ? `${result.event_counts.installed}/${result.event_counts.expected}` : score(run.installation_score)}</strong></div>
+        ${result.event_counts ? `<div class="score"><span class="muted small">Installed correctly</span><strong>${result.event_counts.correct}/${result.event_counts.expected}</strong></div>` : ""}
         <div class="score"><span class="muted small">Clarity</span><strong>${score(run.clarity_score)}</strong></div>
       </div>
       ${run.error ? `<p class="error">${escape(run.error)}</p>` : ""}
+      ${result.clarity?.reason ? `<p><strong>Clarity</strong> ${escape(result.clarity.reason)}</p>` : ""}
       ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
     </div>
     <div class="detail-grid spaced">
-      <section class="card"><h2>Installation checks</h2>${findingsList(result.checks, "checks")}</section>
+      <section class="card"><h2>Event scorecard</h2>${eventScorecard(result)}</section>
       <section class="card"><h2>Communication checks</h2>${findingsList(result.messages, "messages")}</section>
     </div>
     <section class="card artifacts spaced"><div class="section-heading"><h2>Run evidence</h2></div>
@@ -329,6 +347,17 @@ function editPrompt(id) {
   });
 }
 
+const codexModels = [
+  ["gpt-6.2-sol", "GPT-6.2 Sol"],
+  ["gpt-6.2-astra", "GPT-6.2 Astra"],
+  ["gpt-6.1-terra", "GPT-6.1 Terra"],
+  ["gpt-6.1-sol", "GPT-6.1 Sol"],
+  ["gpt-6-astra", "GPT-6 Astra"],
+  ["gpt-6-sol", "GPT-6 Sol"],
+  ["gpt-6-luna", "GPT-6 Luna"],
+  ["gpt-5.6-luna", "GPT-5.6 Luna"],
+];
+
 function startRun(promptId, codebaseName) {
   if (!state.loaded) return;
   if (!state.prompts.length) {
@@ -343,7 +372,10 @@ function startRun(promptId, codebaseName) {
     </div></fieldset>
     <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
     <input name="agent" type="hidden" value="CODEX_CLI">
-    <label>Model<input name="model" required placeholder="Model ID, e.g. gpt-5.4" maxlength="120"></label>
+    <label>Model<select name="model" required>
+      <option value="" selected disabled>Choose a Codex model</option>
+      ${selectOptions(codexModels)}
+    </select></label>
   `, "Start test run", async (fields) => {
     const prompt = state.prompts.find((item) => String(item.id) === fields.prompt_id);
     const selected = [...$("#editor-fields").querySelectorAll('[name="codebase"]:checked:not(:disabled)')];
@@ -412,7 +444,9 @@ document.addEventListener("click", (event) => {
   if (action === "close-dialog") $("#editor").close();
   if (action === "evaluate") {
     showEditor("Evaluate test run", `
-      <label>Judge model<input name="model" maxlength="120" placeholder="Use the local Codex default"></label>
+      <label>Judge model<select name="model">
+        ${selectOptions([["", "Use the local Codex default"], ...codexModels])}
+      </select></label>
     `, "Start evaluation", async ({ model }) => {
       await api(`/api/runs/${encodeURIComponent(id)}/evaluate`, model.trim() ? { model: model.trim() } : {});
       notice("Evaluation queued.");

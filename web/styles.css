@@ -175,3 +175,6 @@ textarea { min-height: 210px; resize: vertical; font-size: 14px; line-height: 1.
   .page-heading { align-items: flex-start; }
   th, td { padding-inline: 10px; }
 }
+.verdict-details { margin: 0; }
+.verdict-details dt { margin-top: 10px; font-weight: 650; }
+.verdict-details dd { margin: 3px 0 0; overflow-wrap: anywhere; }

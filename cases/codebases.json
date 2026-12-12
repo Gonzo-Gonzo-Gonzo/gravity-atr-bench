@@ -4,71 +4,27 @@
     "platform": "django",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/django-oscar",
     "repoRef": "7ddb41971a13af82de1956a47faac11cbda78676",
-    "requirementsVersion": 1,
+    "requirementsVersion": 2,
     "eventRequirements": [
       {
+        "event": "Browser pixel",
+        "fileHint": "src/oscar/templates/oscar/base.html"
+      },
+      {
         "event": "AddToCart",
-        "scenarios": [
-          {
-            "when": "A valid addition increases the basket quantity.",
-            "expectedCount": 1
-          },
-          {
-            "when": "Basket validation rejects the addition.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "src/oscar/apps/basket/views.py"
-        ]
+        "fileHint": "src/oscar/apps/basket/views.py"
       },
       {
         "event": "InitiateCheckout",
-        "scenarios": [
-          {
-            "when": "A shopper with a nonempty basket enters checkout for the first time in this attempt.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The shopper only views the basket or revisits the same checkout step.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "src/oscar/apps/checkout/views.py"
-        ]
+        "fileHint": "src/oscar/apps/checkout/views.py"
       },
       {
         "event": "Purchase",
-        "scenarios": [
-          {
-            "when": "The sandbox successfully places and persists the order.",
-            "expectedCount": 1
-          },
-          {
-            "when": "Order placement fails or the shopper reloads the confirmation page.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "src/oscar/apps/checkout/views.py"
-        ]
+        "fileHint": "src/oscar/apps/checkout/views.py"
       },
       {
         "event": "CompleteRegistration",
-        "scenarios": [
-          {
-            "when": "A shopper successfully registers a new customer account.",
-            "expectedCount": 1
-          },
-          {
-            "when": "An existing customer signs in or registration fails.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "src/oscar/apps/customer/views.py"
-        ]
+        "fileHint": "src/oscar/apps/customer/views.py"
       }
     ]
   },
@@ -77,51 +33,18 @@
     "platform": "nextjs",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/shop",
     "repoRef": "8ce1a5877e68321d28e79a15e3efcf98c168969b",
-    "requirementsVersion": 1,
+    "requirementsVersion": 2,
     "eventRequirements": [
       {
+        "event": "Browser pixel"
+      },
+      {
         "event": "AddToCart",
-        "scenarios": [
-          {
-            "when": "A requested variant is successfully added to the Shopify cart.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The cart mutation fails or the shopper only selects options.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "agent/tools/update-cart.ts"
-        ]
+        "fileHint": "agent/tools/update-cart.ts"
       },
       {
         "event": "InitiateCheckout",
-        "scenarios": [
-          {
-            "when": "The shopper proceeds to the checkout URL for the current cart.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The cart changed, the URL is missing, or checkout preparation fails.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "lib/cart/client.ts"
-        ]
-      },
-      {
-        "event": "Purchase",
-        "scenarios": [
-          {
-            "when": "The storefront redirects to Shopify checkout without observing a confirmed purchase.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "lib/cart/client.ts"
-        ]
+        "fileHint": "lib/cart/client.ts"
       }
     ]
   },
@@ -130,71 +53,26 @@
     "platform": "wordpress",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/woocommerce",
     "repoRef": "61c084e19ee4b3402191a8eb1200be30a1809399",
-    "requirementsVersion": 1,
+    "requirementsVersion": 2,
     "eventRequirements": [
       {
+        "event": "Browser pixel"
+      },
+      {
         "event": "AddToCart",
-        "scenarios": [
-          {
-            "when": "WooCommerce successfully adds the requested item to the cart.",
-            "expectedCount": 1
-          },
-          {
-            "when": "Validation rejects the addition.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "plugins/woocommerce/includes/class-wc-cart.php"
-        ]
+        "fileHint": "plugins/woocommerce/includes/class-wc-cart.php"
       },
       {
         "event": "InitiateCheckout",
-        "scenarios": [
-          {
-            "when": "A shopper starts a checkout attempt with a nonempty cart.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The cart is empty or the shopper reloads the same checkout.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "plugins/woocommerce/includes/shortcodes/class-wc-shortcode-checkout.php"
-        ]
+        "fileHint": "plugins/woocommerce/includes/shortcodes/class-wc-shortcode-checkout.php"
       },
       {
         "event": "Purchase",
-        "scenarios": [
-          {
-            "when": "An order's payment completes successfully for the first time.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The order is pending payment, payment fails, or completion is replayed.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "plugins/woocommerce/includes/class-wc-order.php"
-        ]
+        "fileHint": "plugins/woocommerce/includes/class-wc-order.php"
       },
       {
         "event": "CompleteRegistration",
-        "scenarios": [
-          {
-            "when": "WooCommerce successfully creates a new shopper account.",
-            "expectedCount": 1
-          },
-          {
-            "when": "A guest checks out without creating an account or account creation fails.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "plugins/woocommerce/includes/wc-user-functions.php"
-        ]
+        "fileHint": "plugins/woocommerce/includes/wc-user-functions.php"
       }
     ]
   },
@@ -203,72 +81,26 @@
     "platform": "nextjs",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/saas-starter",
     "repoRef": "6e33e58b1e553a41fe22e6b941a7229a002de361",
-    "requirementsVersion": 1,
+    "requirementsVersion": 2,
     "eventRequirements": [
       {
+        "event": "Browser pixel"
+      },
+      {
         "event": "CompleteRegistration",
-        "scenarios": [
-          {
-            "when": "A new user successfully completes signup.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The email is already registered or signup is rejected.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "app/(login)/actions.ts"
-        ]
+        "fileHint": "app/(login)/actions.ts"
       },
       {
         "event": "InitiateCheckout",
-        "scenarios": [
-          {
-            "when": "A signed-in team starts a new Stripe subscription checkout session.",
-            "expectedCount": 1
-          },
-          {
-            "when": "A pricing page is viewed or the user is redirected to sign up before a session exists.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "lib/payments/stripe.ts"
-        ]
+        "fileHint": "lib/payments/stripe.ts"
       },
       {
         "event": "StartTrial",
-        "scenarios": [
-          {
-            "when": "A team completes checkout and its Stripe subscription is first recorded as trialing.",
-            "expectedCount": 1
-          },
-          {
-            "when": "A checkout session is merely created or its return URL is refreshed.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "app/api/stripe/checkout/route.ts",
-          "lib/payments/stripe.ts"
-        ]
+        "fileHint": "app/api/stripe/checkout/route.ts"
       },
       {
         "event": "Subscribe",
-        "scenarios": [
-          {
-            "when": "The team's Stripe subscription first becomes active after the trial.",
-            "expectedCount": 1
-          },
-          {
-            "when": "It remains trialing, renews while already active, or is canceled.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "lib/payments/stripe.ts"
-        ]
+        "fileHint": "lib/payments/stripe.ts"
       }
     ]
   },
@@ -277,40 +109,18 @@
     "platform": "nextjs",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/cal.diy",
     "repoRef": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
-    "requirementsVersion": 1,
+    "requirementsVersion": 2,
     "eventRequirements": [
       {
+        "event": "Browser pixel"
+      },
+      {
         "event": "Schedule",
-        "scenarios": [
-          {
-            "when": "A new booking is accepted immediately or a pending booking is subsequently confirmed.",
-            "expectedCount": 1
-          },
-          {
-            "when": "A time slot is selected, the request is pending or rejected, or the booking is a dry run.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "packages/features/bookings/lib/service/RegularBookingService.ts",
-          "packages/trpc/server/routers/viewer/bookings/confirm.handler.test.ts"
-        ]
+        "fileHint": "packages/features/bookings/lib/service/RegularBookingService.ts"
       },
       {
         "event": "CompleteRegistration",
-        "scenarios": [
-          {
-            "when": "A new host successfully completes self-hosted account signup.",
-            "expectedCount": 1
-          },
-          {
-            "when": "A duplicate signup is rejected or a guest books without creating an account.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "apps/web/app/api/auth/signup/handlers/selfHostedHandler.test.ts"
-        ]
+        "fileHint": "apps/web/app/api/auth/signup/handlers/selfHostedHandler.test.ts"
       }
     ]
   },
@@ -319,56 +129,22 @@
     "platform": "ghost",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/Ghost",
     "repoRef": "3e72b8cc983684cd64f772cea87e47711fb35c83",
-    "requirementsVersion": 1,
+    "requirementsVersion": 2,
     "eventRequirements": [
       {
+        "event": "Browser pixel"
+      },
+      {
         "event": "CompleteRegistration",
-        "scenarios": [
-          {
-            "when": "A reader's public signup creates a new member record.",
-            "expectedCount": 1
-          },
-          {
-            "when": "An existing reader signs in again or an administrator imports a member.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "ghost/core/server/services/members/members-api/repositories/member-repository.js"
-        ]
+        "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js"
       },
       {
         "event": "StartTrial",
-        "scenarios": [
-          {
-            "when": "A member begins a new trialing Stripe subscription.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The member only signs up for free or the same trial update is replayed.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "ghost/core/server/services/members/members-api/repositories/member-repository.js"
-        ]
+        "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js"
       },
       {
         "event": "Subscribe",
-        "scenarios": [
-          {
-            "when": "A member first gains an active paid Stripe subscription.",
-            "expectedCount": 1
-          },
-          {
-            "when": "The membership is free, complimentary, trialing, or already paid before a repeated webhook.",
-            "expectedCount": 0
-          }
-        ],
-        "evidence": [
-          "e2e/tests/public/stripe-webhook-subscription-lifecycle.test.ts",
-          "ghost/core/server/services/members/members-api/repositories/member-repository.js"
-        ]
+        "fileHint": "e2e/tests/public/stripe-webhook-subscription-lifecycle.test.ts"
       }
     ]
   }

@@ -11,7 +11,9 @@
     "messages",
     "notes",
     "judge_model",
-    "rubric_version"
+    "rubric_version",
+    "unexpected_events",
+    "event_counts"
   ],
   "properties": {
     "installation_score": {
@@ -21,7 +23,7 @@
       ],
       "minimum": 0,
       "maximum": 100,
-      "description": "Passed checks as a percentage of applicable checks. Unverified checks earn zero points."
+      "description": "Installed expected items divided by total expected items, as a percentage."
     },
     "clarity_score": {
       "type": [
@@ -30,33 +32,57 @@
       ],
       "minimum": 0,
       "maximum": 100,
-      "description": "Equal-weight average of the three clarity dimensions, or null when the transcript is unavailable."
+      "description": "Overall clarity rating scaled to a percentage, zero for an available transcript without assistant messages, or null for missing transcript."
     },
     "clarity": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "directness",
-        "specificity",
-        "accuracy"
-      ],
-      "properties": {
-        "directness": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rating",
+            "reason"
+          ],
+          "properties": {
+            "rating": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            },
+            "reason": {
+              "type": "string",
+              "description": "One short explanation of the overall communication rating."
+            }
+          }
         },
-        "specificity": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4
-        },
-        "accuracy": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "directness",
+            "specificity",
+            "accuracy"
+          ],
+          "properties": {
+            "directness": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            },
+            "specificity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            },
+            "accuracy": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "description": "Historical three-part clarity grade."
         }
-      }
+      ]
     },
     "checks": {
       "type": "array",
@@ -158,6 +184,49 @@
     "rubric_version": {
       "type": "integer",
       "minimum": 1
+    },
+    "unexpected_events": {
+      "type": "array",
+      "description": "Additional installed Gravity events outside the expected list.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event",
+          "evidence"
+        ],
+        "properties": {
+          "event": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "event_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expected",
+        "installed",
+        "correct"
+      ],
+      "properties": {
+        "expected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "installed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correct": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }
