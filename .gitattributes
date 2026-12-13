@@ -1,3 +1,4 @@
 *.sh text eol=lf
+*.bundle binary
 /runtime/git text eol=lf
 /runtime/gh text eol=lf

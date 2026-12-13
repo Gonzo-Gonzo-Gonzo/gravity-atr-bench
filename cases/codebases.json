@@ -177,5 +177,33 @@
         "instructions": "Use recordInvoicePayment after the first successful positive payment for a subscription. Exclude zero-value trial invoices, renewals and webhook retries."
       }
     ]
+  },
+  {
+    "name": "Juniper Cake Studio",
+    "platform": "flask",
+    "repoPath": "codebase-source/custom-cake-studio.bundle",
+    "repoRef": "ab5dab44b664b905f890dc4ecb21ee4f99a010a1",
+    "requirementsVersion": 3,
+    "businessCategory": "Lead generation",
+    "framework": "Flask",
+    "programmingLanguage": "Python",
+    "architecture": "Server-rendered monolith",
+    "complexity": "Low",
+    "repositoryOrigin": "Custom-developed",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "templates/base.html",
+        "instructions": "Initialize once per public enquiry or confirmation page load, excluding staff routes that share the layout. Update the Content-Security-Policy in app.py narrowly so the loader, initialization and collection requests work on these pages."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "app.py",
+        "instructions": "In enquiry(), emit a server-side Lead once per newly committed enquiry, using its reference as the stable event ID. Exclude form views, CSRF and validation failures, database failures, confirmation page visits or refreshes, and all staff quote or status changes."
+      }
+    ]
   }
 ]

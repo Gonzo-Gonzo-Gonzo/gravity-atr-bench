@@ -61,6 +61,8 @@ class Application:
         selected = next((item for item in self.catalog if item["name"] == name), None)
         if selected is None:
             raise LookupError("Codebase does not exist.")
+        if selected.get("repoPath") and not selected.get("repoUrl"):
+            raise ValueError("This application is available for catalogue review. Local-source runs are not enabled yet.")
         agent = required_text(data, "agent", 30)
         if agent != "CODEX_CLI":
             raise ValueError("Select a model for the isolated Codex harness.")

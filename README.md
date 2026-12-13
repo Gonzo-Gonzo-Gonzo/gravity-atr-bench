@@ -1,6 +1,8 @@
 # Gravity tracking evaluations
 
-Compare how coding agents follow Gravity's tracking setup prompt across six pinned applications. The local app stores prompts and results in SQLite and shows the expected events, results by codebase and model, and evidence from each run.
+Compare how coding agents follow Gravity's tracking setup prompt across pinned applications. The local app stores prompts and results in SQLite and shows the expected events, results by codebase and model, and evidence from each run.
+
+The Codebases page also lists the local catalogue pilot. Its catalogue entry uses a project-relative `repoPath` and an immutable `repoRef`. To inspect the application, run `git clone codebase-source/custom-cake-studio.bundle ../custom-cake-studio` from this directory and open the cloned README. Local bundles are available for review while Gauge support is deferred.
 
 ## Start the app
 
