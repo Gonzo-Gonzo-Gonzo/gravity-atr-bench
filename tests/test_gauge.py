@@ -8,6 +8,25 @@ from gravity_eval import gauge
 
 
 class GaugeTests(unittest.TestCase):
+    def test_local_run_attaches_selected_bundle_and_advertiser_fixture(self):
+        from gravity_eval.isolation import fixture_for
+
+        catalog = json.loads((gauge.ROOT / "cases/codebases.json").read_text(encoding="utf-8"))
+        base = next(entry for entry in catalog if "repoPath" in entry)
+        source = gauge.ROOT / base["repoPath"]
+        fixture = fixture_for("Test studio")
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory) / "run"
+            gauge.prepare_workspace(workspace, "Install tracking", base, "CODEX_CLI", "model", fixture)
+            inputs = json.loads((workspace / "gauge.json").read_text())["inputs"]
+            case, = json.loads((workspace / "case.json").read_text())["cases"]
+            self.assertEqual(set(case["config"]["inputs"]), {"gravity", "catalogue"})
+            self.assertEqual(inputs["catalogue"], {"type": "files", "paths": ["source.bundle"]})
+            self.assertEqual((workspace / "source.bundle").read_bytes(), source.read_bytes())
+            self.assertEqual(json.loads((workspace / inputs["gravity"]["path"]).read_text()), fixture)
+            self.assertEqual(case["config"]["repoRef"], base["repoRef"])
+            self.assertEqual(case["config"]["repoUrl"], "https://github.com/Gonzo-Gonzo-Gonzo/gravity-local-" + source.stem)
+
     def test_case_only_exposes_prompt_repo_model_and_fixture(self):
         with TemporaryDirectory() as directory:
             workspace = Path(directory) / "run"

@@ -1,6 +1,6 @@
 FROM ghcr.io/gauge-sh/gauge-runtime@sha256:4056830a1efcb0116fb70e25a18576e26ad7222a87683d6f03387eb88f596c32
 
-LABEL sh.gravity-eval.runtime="2"
+LABEL sh.gravity-eval.runtime="3"
 # The installer gateway fixture accepts this synthetic credential.
 ENV GRAVITY_API_KEY=gravity-eval-fixture
 USER root

@@ -1,6 +1,21 @@
 #!/bin/sh
 set -eu
 
+# Gauge accepts GitHub-shaped origins. For the reserved local namespace,
+# clone the selected, digest-checked Gauge files input before Gauge checks out repoRef.
+if [ "${1:-}" = clone ] && [ "${2:-}" = --quiet ] && [ "${3:-}" = -- ]; then
+    case "${4:-}" in
+        https://github.com/Gonzo-Gonzo-Gonzo/gravity-local-*)
+            bundle=$(mktemp)
+            trap 'rm -f "$bundle"' EXIT
+            tar -xzOf /gauge/inputs/catalogue > "$bundle"
+            /usr/bin/git clone --quiet -- "$bundle" "$5"
+            /usr/bin/git -C "$5" remote set-url origin "$4"
+            exit 0
+            ;;
+    esac
+fi
+
 if [ "${1:-}" != push ]; then
     exec /usr/bin/git "$@"
 fi

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 from .isolation import gateway_image_id
@@ -22,6 +23,20 @@ def prepare_workspace(workspace, prompt, codebase, agent, model, fixture):
         "version": 2,
         "inputs": {"gravity": {"type": "web-fixture", "path": "gravity-fixture.json"}},
     }
+    if "repoPath" in codebase:
+        path = Path(codebase["repoPath"])
+        if not re.fullmatch(r"codebase-source/[A-Za-z0-9_-]+\.bundle", path.as_posix()):
+            raise ValueError("Invalid catalogue bundle path.")
+        source = (ROOT / path).resolve(strict=True)
+        if source.parent != (ROOT / "codebase-source").resolve():
+            raise ValueError("Bundle is outside the catalogue.")
+        if not re.fullmatch(r"[0-9a-f]{40}", codebase["repoRef"]):
+            raise ValueError("Local codebases require a pinned commit.")
+        shutil.copyfile(source, workspace / "source.bundle")
+        config["inputs"]["catalogue"] = {"type": "files", "paths": ["source.bundle"]}
+        repo_url = "https://github.com/Gonzo-Gonzo-Gonzo/gravity-local-" + path.stem
+    else:
+        repo_url = codebase["repoUrl"]
     cases = {
         "version": 2,
         "cases": [{
@@ -30,9 +45,9 @@ def prepare_workspace(workspace, prompt, codebase, agent, model, fixture):
             "config": {
                 "agents": [{"agent": agent, "models": [model]}],
                 "sampleCount": 1,
-                "repoUrl": codebase["repoUrl"],
+                "repoUrl": repo_url,
                 "repoRef": codebase["repoRef"],
-                "inputs": ["gravity"],
+                "inputs": list(config["inputs"]),
             },
         }],
     }
@@ -60,7 +75,7 @@ def runtime_image_id():
             f"docker build -f Dockerfile.runtime -t {RUNTIME_IMAGE} ."
         ) from exc
     labels = image["Config"].get("Labels") or {}
-    if labels.get("sh.gravity-eval.runtime") != "2":
+    if labels.get("sh.gravity-eval.runtime") != "3":
         raise RuntimeError(f"Rebuild {RUNTIME_IMAGE} from Dockerfile.runtime.")
     return image["Id"]
 

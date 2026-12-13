@@ -337,7 +337,7 @@ function catalog() {
           <div class="muted small">${metadata}</div>
           ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}
           ${base.repoPath ? `<div class="small mono catalogue-source" title="${escape(base.repoRef)}">${escape(base.repoPath)} · ${escape(base.repoRef.slice(0, 8))}</div>` : ""}</div>
-          ${base.repoPath ? '<span class="muted small">Review only</span>' : button("Run test", "run-codebase", base.name)}</div>
+          ${button("Run test", "run-codebase", base.name)}</div>
         <h3>Expected events</h3>
         <ul class="summary-list">${base.eventRequirements.map(({event, fileHint, instructions}) => {
           const file = fileHint && repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${fileHint.split("/").map(encodeURIComponent).join("/")}`);
@@ -679,11 +679,10 @@ function startRun(promptId, codebaseName) {
     editPrompt();
     return;
   }
-  const runnable = state.catalog.filter((base) => !base.repoPath);
   showEditor("New test run", `
     <label>Prompt<select name="prompt_id" required autofocus>${selectOptions(state.prompts.map((p) => [p.id, p.name]), promptId)}</select></label>
     <fieldset><legend>Codebases</legend><div class="choices">
-      ${runnable.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
+      ${state.catalog.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
         ${base.name === codebaseName || !codebaseName && index === 0 ? "checked" : ""}> ${escape(base.name)}</label>`).join("")}
     </div></fieldset>
     <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>

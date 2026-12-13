@@ -1,6 +1,6 @@
 # Customer application catalogue
 
-The completed local batch contains 35 customer applications including Juniper Cake Studio. The six legacy entries are also available in the catalogue. Each local source is stored as a standalone Git bundle and pinned to an independently reviewed commit. Gauge support for local bundles is deferred.
+The completed local batch contains 35 customer applications including Juniper Cake Studio. The six legacy entries are also available in the catalogue. Each local source is stored as a standalone Git bundle and pinned to an independently reviewed commit. Local bundles are selectable in Gauge CLI runs through the app.
 
 The catalogue covers open-source starters and applications, framework-based merchants and SaaS products, and original small-business applications. One interrupted ceramics shop draft remains outside the catalogue.
 
