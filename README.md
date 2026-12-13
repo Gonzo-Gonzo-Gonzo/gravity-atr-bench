@@ -16,7 +16,7 @@ codex login
 python3 -m gravity_eval
 ```
 
-Open [the local app](http://127.0.0.1:8765). Use Prompts to create or revise a prompt. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose a prompt, one or more codebases, and a Codex model. Use Evaluate after Gauge records the session. This release uses the Codex harness with provider-side web search disabled.
+Open [the local app](http://127.0.0.1:8765). Use Inputs to pair a prompt revision with an exact Gravity CLI version. Create a child Input to test a different prompt or CLI. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose an Input, one or more codebases, and a Codex model. Use Evaluate after Gauge records the session. This release uses the Codex harness with provider-side web search disabled.
 
 The run records the rendered prompt, codebase commit, and requirements at launch. The run directory under `.gravity/runs/` retains the Gauge artifacts, including the patch from the pinned base commit. SQLite holds the result and evidence for comparison. Editing a prompt starts a new revision in the prompt scorecard.
 

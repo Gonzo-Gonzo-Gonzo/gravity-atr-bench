@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { catalog: [], prompts: [], runs: [], detail: null, progressRuns: null, promptFilter: "", loaded: false };
-const pages = { overview: "Overview", prompts: "Prompts", progress: "Progress", codebases: "Codebases", runs: "Test runs" };
+const state = { catalog: [], inputs: [], prompts: [], runs: [], detail: null, progressRuns: null, promptFilter: "", loaded: false };
+const pages = { overview: "Overview", inputs: "Inputs", progress: "Progress", codebases: "Codebases", runs: "Test runs" };
 const activeStatuses = new Set(["queued", "running", "evaluating"]);
 const statusNames = {
   queued: "Queued",
@@ -114,19 +114,19 @@ const runFolder = (run) => `.gravity/runs/${run.id}`;
 function runTable(runs) {
   if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
   return `<div class="table-wrap"><table><thead><tr>
-    <th scope="col">Folder</th><th scope="col">Codebase</th><th scope="col">Prompt</th><th scope="col">Model</th>
+    <th scope="col">Folder</th><th scope="col">Codebase</th><th scope="col">Input</th><th scope="col">Model</th>
     <th scope="col">Status</th><th scope="col">Discovered</th><th scope="col">Installed</th><th scope="col">Installation quality</th><th scope="col">Started</th><th scope="col">Actions</th>
     </tr></thead><tbody>${runs.map((run) => `<tr>
       <td><code title="${escape(runFolder(run))}">${escape(run.id)}</code></td>
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
-      <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)} (#${escape(run.prompt_id)})</span>` : ""}</td>
+      <td>${run.input_id ? `Input #${run.input_id} · CLI ${escape(run.cli_version)} · ` : "Legacy · "}${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)} (#${escape(run.prompt_id)})</span>` : ""}</td>
       <td>${escape(run.model)}</td>
       <td>${pill(run.status)}</td>
       <td class="scored">${run.event_counts?.discovered == null ? "-" : run.event_counts.discovery_unknown === run.expected_count ? "Unknown" : `${run.event_counts.discovered}/${run.expected_count}`}</td>
       <td class="scored">${run.expected_count != null ? `${run.installed_count}/${run.expected_count}` : score(run.installation_score)}</td>
       <td class="scored">${run.expected_count != null ? `${run.correct_count}/${run.expected_count}` : "—"}</td>
       <td class="muted small">${escape(date(run.created_at))}</td>
-      <td>${deleteButton(run)}</td>
+      <td class="run-delete-cell">${deleteButton(run)}</td>
     </tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -266,12 +266,12 @@ function discoveryOverview(runs) {
 function overview() {
   const lineages = new Map();
   for (const run of state.runs) {
-    lineages.set(`${run.prompt_id}:${run.prompt_revision}`, `${run.prompt_name} · v${run.prompt_revision} (#${run.prompt_id})`);
+    lineages.set(String(run.input_id || `legacy-${run.prompt_id}`), `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}`);
   }
-  const filter = lineages.size ? `<label class="filter">Prompt version
+  const filter = lineages.size ? `<label class="filter">Input
       <select id="score-filter">${selectOptions([["", "All versions"], ...lineages], state.promptFilter)}</select></label>` : "";
   const runs = state.promptFilter
-    ? state.runs.filter((run) => `${run.prompt_id}:${run.prompt_revision}` === state.promptFilter)
+    ? state.runs.filter((run) => String(run.input_id || `legacy-${run.prompt_id}`) === state.promptFilter)
     : state.runs;
   return heading("Evaluation overview", "Compare how reliably prompts install tracking across codebases and models.") + `
     ${filter}
@@ -282,6 +282,7 @@ function overview() {
 }
 
 function revisionLabel(prompt) {
+  if (prompt.cli_version) return `Input #${prompt.id} · ${prompt.name} v${prompt.revision} · CLI ${prompt.cli_version}`;
   return `${prompt.name} · v${prompt.revision} (#${prompt.id})`;
 }
 
@@ -323,7 +324,7 @@ function progressPoints(runs, key, metric) {
     if (["model", "codebase"].some(field => progressSelection[field].size && !progressSelection[field].has(run[field]))) continue;
     const [value, weight] = progressSample(run, key, metric);
     if (!Number.isFinite(value) || !Number.isFinite(weight) || weight <= 0) continue;
-    const promptKey = `${run.prompt_id}:${run.prompt_revision}`;
+    const promptKey = run.input_id;
     const total = totals.get(promptKey) || { sum: 0, weight: 0, runs: 0 };
     total.sum += value;
     total.weight += weight;
@@ -331,7 +332,7 @@ function progressPoints(runs, key, metric) {
     totals.set(promptKey, total);
   }
 
-  const prompts = [...state.prompts].sort((a, b) => a.id - b.id);
+  const prompts = [...state.inputs].sort((a, b) => a.id - b.id);
   const byId = new Map();
   let nextColor = 0;
   for (const prompt of prompts) {
@@ -340,7 +341,7 @@ function progressPoints(runs, key, metric) {
     if (parent) parent.children++;
     const colorIndex = continuesBranch ? parent.colorIndex : nextColor++;
     const color = branchColors[colorIndex] ?? `hsl(${(colorIndex * 137.508) % 360} 58% 34%)`;
-    const total = totals.get(`${prompt.id}:${prompt.revision}`);
+    const total = totals.get(prompt.id);
     const value = total ? total.sum / total.weight * (metric.denominator ? 100 : 1) : null;
     byId.set(prompt.id, { prompt, parent, color, colorIndex, value, runs: total?.runs, children: 0 });
   }
@@ -376,7 +377,7 @@ function progressChart(points, metric) {
 
   return `<div class="progress-plot" tabindex="0" role="region" aria-label="Scrollable revision chart">
     <svg width="${width}" height="390" viewBox="0 0 ${width} 390" role="img" aria-labelledby="progress-chart-title">
-      <title id="progress-chart-title">${metric.label} by prompt revision. Values are also listed below.</title>
+      <title id="progress-chart-title">${metric.label} by Input. Values are also listed below.</title>
       <text x="${plot.left}" y="22" class="progress-axis-title">${metric.label} (${metric.unit})</text>
       ${Array.from({ length: 6 }, (_, index) => {
         const y = plot.bottom - (plot.bottom - plot.top) * index / 5;
@@ -389,12 +390,12 @@ function progressChart(points, metric) {
         `<line x1="${parent.x}" y1="${parent.y}" x2="${x}" y2="${y}" stroke="${color}" stroke-width="2.5"/>`).join("")}
       ${measured.map(({ prompt, x, y, value, runs, color }) => `<circle cx="${x}" cy="${y}" r="5" fill="${color}" stroke="white" stroke-width="1.5">
         <title>${escape(revisionLabel(prompt))} · ${format(value)} · ${runs} ${runs === 1 ? "run" : "runs"}</title></circle>`).join("")}
-      <text x="${(plot.left + plot.right) / 2}" y="378" text-anchor="middle" class="progress-axis-title">Prompt revisions in creation order</text>
+      <text x="${(plot.left + plot.right) / 2}" y="378" text-anchor="middle" class="progress-axis-title">Inputs in creation order</text>
     </svg>
   </div>
   <details class="progress-values"><summary>Chart values</summary>
     <div class="progress-table"><table>
-      <thead><tr><th>Prompt revision</th><th>Parent</th><th>${metric.label}</th><th>Runs</th></tr></thead>
+      <thead><tr><th>Input</th><th>Parent</th><th>${metric.label}</th><th>Runs</th></tr></thead>
       <tbody>${measured.map(({ prompt, parent, color, value, runs }) => `<tr>
         <td><span class="progress-swatch" style="background:${color}"></span>${escape(revisionLabel(prompt))}</td>
         <td>${parent ? `#${escape(parent.prompt.id)}` : "—"}</td><td>${format(value)}</td><td>${runs}</td>
@@ -404,7 +405,7 @@ function progressChart(points, metric) {
 }
 
 function progressPage() {
-  const title = heading("Progress", "Compare evaluation results across prompt revisions.");
+  const title = heading("Progress", "Compare evaluation results across Inputs.");
   if (!state.progressRuns) return title + '<p class="muted loading">Loading evaluation progress…</p>';
   const runs = state.progressRuns;
   const key = progressSelection.metric;
@@ -425,9 +426,9 @@ function progressPage() {
 }
 
 function promptList() {
-  const create = button("New prompt", "new-prompt", undefined, "primary");
+  const create = button("New Input", "new-input", undefined, "primary");
   const children = new Map();
-  for (const prompt of state.prompts) {
+  for (const prompt of state.inputs) {
     const parent = prompt.parent_id ?? null;
     if (!children.has(parent)) children.set(parent, []);
     children.get(parent).push(prompt);
@@ -437,24 +438,24 @@ function promptList() {
     if (!nodes) return "";
     return `<ul class="prompt-tree" role="list">${nodes.map(prompt => `<li class="prompt-branch">
       <article class="card prompt-node">
-        <div class="prompt-version small muted">${parent === null ? "Original" : "Revision"} · v${escape(prompt.revision)} · #${escape(prompt.id)}</div>
-        <h2><button type="button" class="prompt-title" data-action="view-prompt" data-id="${escape(prompt.id)}"
-          aria-label="View ${escape(revisionLabel(prompt))}">${escape(prompt.name)}</button></h2>
+        <div class="prompt-version small muted">${parent === null ? "Original" : "Revision"} Input #${escape(prompt.id)} · CLI ${escape(prompt.cli_version)}</div>
+        <h2><button type="button" class="prompt-title" data-action="view-prompt" data-id="${escape(prompt.prompt_id)}"
+          aria-label="View ${escape(revisionLabel(prompt))}">${escape(prompt.name)} v${prompt.revision}</button></h2>
         <p class="prompt-preview muted">${escape(prompt.explanation || prompt.text)}</p>
         <footer>
           <span class="small muted">${prompt.runs_count} test ${prompt.runs_count === 1 ? "run" : "runs"}${prompt.overall_score == null ? "" : ` · ${score(prompt.overall_score)} score`}</span>
           ${button("Run test", "run-prompt", prompt.id)}
         </footer>
-        <button type="button" class="prompt-revise" data-action="revise-prompt" data-id="${escape(prompt.id)}"
+        <button type="button" class="prompt-revise" data-action="new-input" data-id="${escape(prompt.id)}"
           title="Create revision" aria-label="Create revision of ${escape(revisionLabel(prompt))}"><span aria-hidden="true">→</span></button>
       </article>
       ${branches(prompt.id)}
     </li>`).join("")}</ul>`;
   }
   const graph = branches(null);
-  return heading("Prompts", "Revisions branch to the right. Select the arrow beside any prompt to create a revision.", create) +
-    (graph ? `<section class="prompt-graph" aria-label="Prompt revision graph" tabindex="0">${graph}</section>`
-      : empty("No prompts yet", "Add a prompt to start evaluating agents."));
+  return heading("Inputs", "Each Input pins a prompt revision and CLI version. Use the arrow to branch from an Input.", create) + inputPicker() + button("New prompt", "new-prompt") + button("Revise selected prompt", "revise-selected") +
+    (graph ? `<section class="prompt-graph" aria-label="Input graph" tabindex="0">${graph}</section>`
+      : empty("No Inputs yet", "Choose a prompt and CLI version to create the first Input."));
 }
 
 function repoLink(codebase, tail = "") {
@@ -605,12 +606,15 @@ function discoveryCard(run, entry, command, output) {
     <p class="muted small">${escape(meta.join(" · "))}</p>
     <div class="discovery-stats">${stats.map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join("")}</div>
     <div class="table-wrap"><table><thead><tr><th>Event</th><th>Expected</th><th>CLI discovery</th><th>Confidence</th><th>Locations</th><th>Final installation</th></tr></thead>
-    <tbody>${[...events].map(name => {
+    <tbody>${[...events].sort((a, b) => Number(expected.has(b)) - Number(expected.has(a))).map(name => {
       const item = scanned.get(name);
       const locations = list(item?.locations);
       const verdict = checks.get(name);
-      const final = typeof verdict === "boolean" ? (verdict ? "Yes" : "No") : verdict ? pill(verdict) : extras.has(name) ? "Installed (extra)" : run.result ? "Not assessed" : "Not evaluated";
-      return `<tr><td>${escape(name)}</td><td>${expected.has(name) ? "Yes" : "No"}</td>
+      const isExpected = expected.has(name);
+      const final = typeof verdict === "boolean" ? (isExpected
+        ? `<span class="pill ${verdict ? "correct" : "incorrect"}">${verdict ? "Yes" : "No"}</span>`
+        : verdict ? "Yes" : "No") : verdict ? pill(verdict) : extras.has(name) ? "Installed (extra)" : run.result ? "Not assessed" : "Not evaluated";
+      return `<tr><td>${escape(name)}</td><td>${isExpected ? "Yes" : "No"}</td>
         <td>${escape(item?.status || "Not scanned")}${install?.written && edited.has(name) ? " · CLI edit" : ""}</td>
         <td>${escape(item?.confidence ?? "—")}</td>
         <td>${locations.length ? artifact(String(locations.length), locations) : item ? "0" : "—"}</td>
@@ -719,7 +723,7 @@ function runDetail(run) {
   const result = run.result || {};
   const canEvaluate = Boolean(evidence.gauge_run_id || evidence.transcript || evidence.diff)
     && !activeStatuses.has(run.status);
-  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.prompt_name} · v${run.prompt_revision} (#${run.prompt_id})` : run.prompt_name,
+  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}` : run.prompt_name,
     canEvaluate ? button(run.result ? "Re-evaluate" : "Evaluate run", "evaluate", run.id, "primary") : "")}
     <div class="card">
       <div class="detail-meta">${pill(run.status)}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
@@ -728,15 +732,11 @@ function runDetail(run) {
         ${deleteButton(run)}
         ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
       </div>
-      ${result.event_counts?.discovered != null ? stageChart(result.event_counts) : `      <div class="scores">
-        <div class="score"><span class="muted small">Events installed</span><strong>${result.event_counts ? `${result.event_counts.installed}/${result.event_counts.expected}` : score(run.installation_score)}</strong></div>
-        ${result.event_counts ? `<div class="score"><span class="muted small">Installed correctly</span><strong>${result.event_counts.correct}/${result.event_counts.expected}</strong></div>` : ""}
-      </div>
-`}
       ${run.error ? `<p class="error">${escape(run.error)}</p>` : ""}
+      <h2 class="spaced">Event scorecard</h2>
       ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
+      ${eventScorecard(result)}
     </div>
-    <section class="card spaced"><h2>Event scorecard</h2>${eventScorecard(result)}</section>
     ${sessionTimeline(run)}
     <section class="card artifacts spaced"><div class="section-heading"><h2>Run evidence</h2></div>
       ${artifact("Prompt as run", run.prompt_text)}
@@ -757,7 +757,7 @@ function render() {
   }
   if (!state.loaded) return;
   let markup;
-  if (page === "prompts") markup = promptList();
+  if (page === "inputs") markup = promptList();
   else if (page === "progress") markup = progressPage();
   else if (page === "codebases") markup = catalog();
   else if (page === "runs") markup = id
@@ -795,8 +795,9 @@ async function refresh() {
   const { page, id } = route();
   const detailPath = page === "runs" && id && /^[a-zA-Z0-9_-]+$/.test(id) ? `/api/runs/${id}` : null;
   try {
-    const [catalogData, prompts, runs, detail] = await Promise.all([
+    const [catalogData, inputs, prompts, runs, detail] = await Promise.all([
       state.loaded ? state.catalog : api("/api/catalog"),
+      api("/api/inputs"),
       api("/api/prompts"),
       api(page === "progress" ? "/api/progress" : "/api/runs"),
       detailPath ? api(detailPath) : null,
@@ -811,7 +812,7 @@ async function refresh() {
         }
       }
     }
-    Object.assign(state, { catalog: catalogData, prompts, runs, detail, loaded: true });
+    Object.assign(state, { catalog: catalogData, inputs, prompts, runs, detail, loaded: true });
     render();
   } catch (error) {
     if (request !== refreshCount) return;
@@ -837,6 +838,39 @@ function showEditor(title, fields, submitLabel, action) {
   $("#editor").showModal();
 }
 
+function inputPicker(parent) {
+  const versions = [...new Set(["0.1.1", ...state.inputs.map(i => i.cli_version)])];
+  const carousel = (label, name, options, selected) => `<label>${label}</label><div class="input-carousel">
+    <button type="button" data-action="cycle" data-id="-1" aria-label="Previous ${label}">‹</button>
+    <select aria-label="${label}" name="${name}">${selectOptions(options, selected)}</select>
+    <button type="button" data-action="cycle" data-id="1" aria-label="Next ${label}">›</button></div>`;
+  return `<div class="input-picker">${carousel("Prompt revision", "prompt_id", state.prompts.map(p => [p.id, revisionLabel(p)]), parent?.prompt_id)}
+    ${carousel("CLI version", "version_choice", [...versions.map(v => [v,v]), ["", "Enter another version"]], parent?.cli_version || versions[0])}
+    <label class="custom-version" hidden>Exact CLI version<input name="cli_version" placeholder="0.1.2"></label></div>`;
+}
+
+function editInput(id) {
+  const parent = state.inputs.find(i => String(i.id) === id);
+  const picker = document.querySelector("#page .input-picker");
+  const selected = parent || {prompt_id: picker?.querySelector("[name=prompt_id]").value,
+    cli_version: picker?.querySelector("[name=version_choice]").value};
+  showEditor(parent ? `Branch from Input #${parent.id}` : "New Input", inputPicker(selected), "Save Input", async fields => {
+    await api("/api/inputs", {prompt_id: Number(fields.prompt_id), cli_version: fields.version_choice || fields.cli_version, parent_id: parent?.id});
+    location.hash = "#inputs";
+  });
+  if (!parent && picker) {
+    const editor = $("#editor-fields");
+    editor.querySelector("[name=version_choice]").value = selected.cli_version;
+    editor.querySelector(".custom-version").hidden = Boolean(selected.cli_version);
+    editor.querySelector("[name=cli_version]").value = picker.querySelector("[name=cli_version]").value;
+  }
+}
+
+document.addEventListener("change", event => {
+  if (event.target.name === "version_choice")
+    event.target.closest(".input-picker").querySelector(".custom-version").hidden = Boolean(event.target.value);
+});
+
 function editPrompt(id) {
   const prompt = state.prompts.find((item) => String(item.id) === id);
   showEditor(prompt ? "Create revision" : "New prompt", `
@@ -847,7 +881,7 @@ function editPrompt(id) {
     ${prompt ? '<label>What changed and why?<textarea name="explanation" maxlength="4000" required rows="3"></textarea></label>' : ""}
   `, prompt ? "Create revision" : "Save prompt", async (fields) => {
     await api("/api/prompts", prompt ? { ...fields, parent_id: prompt.id } : fields);
-    location.hash = "#prompts";
+    location.hash = "#inputs";
     notice("Prompt saved.");
   });
 }
@@ -875,14 +909,14 @@ const codexModels = [
 
 function startRun(promptId, codebaseName) {
   if (!state.loaded) return;
-  if (!state.prompts.length) {
-    editPrompt();
+  if (!state.inputs.length) {
+    editInput();
     return;
   }
   const categories = [...new Set(state.catalog.map(base => base.businessCategory).filter(Boolean))].sort();
   const accepted = new Set();
   showEditor("New test run", `
-    <label>Prompt<select name="prompt_id" required autofocus>${selectOptions(state.prompts.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
+    <label>Input<select name="input_id" required autofocus>${selectOptions(state.inputs.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
     <fieldset class="run-picker"><legend>Codebases</legend>
       <label>Search codebases<input type="search" id="run-search"></label>
       <label>Business category<select id="run-category">${selectOptions([["", "All categories"], ...categories.map(c => [c, c])])}</select></label>
@@ -936,7 +970,7 @@ function startRun(promptId, codebaseName) {
   function pendingRequests(fields) {
     return choices.filter(choice => choice.checked).flatMap(choice =>
       models.filter(model => model.checked).map(model => ({
-        prompt_id: Number(fields.prompt_id), advertiser: fields.advertiser, agent: fields.agent,
+        input_id: Number(fields.input_id), advertiser: fields.advertiser, agent: fields.agent,
         codebase: choice.value, model: model.value, sample_size: Number(fields.sample_size),
       }))).filter(request => !accepted.has(JSON.stringify(request)));
   }
@@ -1026,6 +1060,13 @@ document.addEventListener("click", (event) => {
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const { action, id } = element.dataset;
+  if (action === "cycle") {
+    const select = element.parentElement.querySelector("select");
+    select.selectedIndex = (select.selectedIndex + Number(id) + select.length) % select.length;
+    select.dispatchEvent(new Event("change", {bubbles:true}));
+  }
+  if (action === "new-input") editInput(id);
+  if (action === "revise-selected") editPrompt($("#page [name=prompt_id]").value);
   if (action === "new-run") startRun();
   if (action === "run-prompt") startRun(id);
   if (action === "view-prompt") viewPrompt(id);

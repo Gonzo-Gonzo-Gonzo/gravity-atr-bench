@@ -63,6 +63,8 @@ main { min-width: 0; }
 .primary:hover { background: var(--accent-hover); }
 .quiet { color: var(--ink); border-color: var(--line); background: var(--surface); }
 .delete-actions { display: inline-flex; gap: 8px; white-space: nowrap; }
+.run-delete-cell { width: 1%; min-width: 18rem; white-space: nowrap; }
+.run-delete-cell > button, .run-delete-cell .delete-actions > button:first-child { width: 9rem; }
 .quiet:hover { background: var(--soft); }
 button:disabled { cursor: wait; opacity: .65; }
 
@@ -405,3 +407,8 @@ td .grade-strip { height:6px; }
 .progress-values summary { width: fit-content; font-size: 14px; font-weight: 650; }
 .progress-table { margin-top: 8px; }
 .progress-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }
+
+.input-carousel { display: flex; align-items: center; gap: 8px; }
+.input-carousel select { min-width: 0; flex: 1; }
+.input-picker { display: grid; gap: 8px; max-width: 40rem; margin-bottom: 16px; }
+.input-picker [hidden] { display: none; }

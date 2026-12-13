@@ -70,7 +70,7 @@ class Application:
         count = data.get("sample_size", 1)
         if type(count) is not int or not 1 <= count <= 100:
             raise ValueError("Sample size must be a whole number from 1 to 100.")
-        ids = self.store.create_samples(identifier(data.get("prompt_id")), selected, agent, model_id(data), advertiser, count)
+        ids = self.store.create_samples(None, selected, agent, model_id(data), advertiser, count, identifier(data.get("input_id")))
         for run_id in ids:
             self.jobs.submit(self.run_simulation, run_id)
         if "sample_size" in data:
@@ -139,6 +139,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_content((ROOT / "web" / name).read_bytes(), content_type)
                 if path == "/api/catalog":
                     return self.respond(app.catalog)
+                if path == "/api/inputs":
+                    return self.respond(app.store.inputs())
                 if path == "/api/prompts":
                     return self.respond(app.store.prompts())
                 if path == "/api/runs":
@@ -154,6 +156,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({"deleted": run_id})
             else:
                 data = self.read_json()
+                if path == "/api/inputs":
+                    return self.respond(app.store.save_input(identifier(data.get("prompt_id")),
+                        required_text(data, "cli_version", 100),
+                        identifier(data["parent_id"]) if data.get("parent_id") is not None else None))
                 if path == "/api/prompts":
                     parent = data.get("parent_id", data.get("id"))
                     return self.respond(app.store.save_prompt(

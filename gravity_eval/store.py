@@ -1,6 +1,7 @@
 """SQLite persistence for prompts, immutable run inputs, and evaluation results."""
 
 import json
+import re
 import shutil
 import sqlite3
 from contextlib import contextmanager
@@ -18,6 +19,14 @@ CREATE TABLE IF NOT EXISTS prompts (
     name TEXT NOT NULL,
     text TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS inputs (
+    id INTEGER PRIMARY KEY,
+    prompt_id INTEGER NOT NULL REFERENCES prompts(id),
+    cli_version TEXT NOT NULL,
+    parent_id INTEGER REFERENCES inputs(id),
+    UNIQUE(prompt_id, cli_version)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS runs (
@@ -52,7 +61,7 @@ INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
 """
 
 RUN_SUMMARY = """
-id, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
+id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
 created_at, installation_score, error, discovery_json,
 json_extract(result_json, '$.event_counts') AS counts_json,
 json_extract(result_json, '$.event_counts.expected') AS expected_count,
@@ -110,6 +119,9 @@ class Store:
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 self._rename_browser_pixel(db)
                 db.execute("PRAGMA user_version = 1")
+            if "input_id" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN input_id INTEGER REFERENCES inputs(id)")
+                db.execute("ALTER TABLE runs ADD COLUMN cli_version TEXT")
             if "discovery_json" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN discovery_json TEXT")
             for row in db.execute("""SELECT id, requirements_json, evidence_json FROM runs
@@ -192,26 +204,56 @@ class Store:
                 raise LookupError("Prompt does not exist.")
             return dict(row)
 
+    def inputs(self):
+        with self.connection() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT i.*, p.name, p.text, p.revision, p.explanation, count(r.id) AS runs_count,
+                       round(avg(r.installation_score)) AS overall_score
+                FROM inputs i JOIN prompts p ON p.id = i.prompt_id
+                LEFT JOIN runs r ON r.input_id = i.id GROUP BY i.id ORDER BY i.id
+            """)]
+
+    def save_input(self, prompt_id, version, parent_id=None):
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
+            raise ValueError("Enter an exact CLI version.")
+        with self.connection() as db:
+            try:
+                return dict(db.execute("""INSERT INTO inputs(prompt_id, cli_version, parent_id)
+                    VALUES (?, ?, ?) RETURNING *""", (prompt_id, version, parent_id)).fetchone())
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("Choose an existing prompt and parent, and a new prompt/CLI combination.") from exc
+
     def create_run(self, prompt_id, codebase, agent, model, advertiser):
         return self.create_samples(prompt_id, codebase, agent, model, advertiser, 1)[0]
 
-    def create_samples(self, prompt_id, codebase, agent, model, advertiser, count):
+    def create_samples(self, prompt_id, codebase, agent, model, advertiser, count, input_id=None):
         with self.connection() as db:
+            version = None
+            if input_id is not None:
+                item = db.execute("SELECT * FROM inputs WHERE id = ?", (input_id,)).fetchone()
+                if item is None:
+                    raise LookupError("Input does not exist.")
+                prompt_id, version = item["prompt_id"], item["cli_version"]
             prompt = db.execute("""SELECT * FROM prompts WHERE id = ?
                                    AND id NOT IN (SELECT prompt_id FROM deleted_prompts)""", (prompt_id,)).fetchone()
             if prompt is None:
                 raise LookupError("Prompt does not exist.")
-            prompt_text = prompt["text"].replace("{{platform}}", codebase["platform"]).replace(
+            template = prompt["text"]
+            if version:
+                package = "@gravity-ai/tracking@" + version
+                template = re.sub(r"@gravity-ai/tracking(?:@[\w.+~-]+)?(?![\w/-])", package, template)
+                template = f"Use the exact Gravity CLI package {package} for all Gravity commands.\n\n{template}"
+            prompt_text = template.replace("{{platform}}", codebase["platform"]).replace(
                 "{{advertiser}}", json.dumps(advertiser, ensure_ascii=False)[1:-1],
             )
             run_ids = []
             for _ in range(count):
                 run_id = db.execute("UPDATE run_sequence SET last_id = last_id + 1 RETURNING last_id").fetchone()[0]
                 db.execute("""
-                    INSERT INTO runs (id, prompt_id, prompt_revision, prompt_name, prompt_text,
+                    INSERT INTO runs (id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, prompt_text,
                         codebase, advertiser, requirements_json, agent, model, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
-                """, (run_id, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
+                """, (run_id, input_id, version, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
                       advertiser, json.dumps(codebase), agent, model))
                 run_ids.append(run_id)
             return run_ids

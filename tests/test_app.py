@@ -50,7 +50,7 @@ class ApplicationTest(unittest.TestCase):
         return score(rubric, output, model)
 
     def test_sample_size_runs_each_simulation(self):
-        request = {"prompt_id": self.store.prompts()[0]["id"], "codebase": self.app.catalog[0]["name"],
+        request = {"input_id": self.store.save_input(self.store.prompts()[0]["id"], "0.1.1")["id"], "codebase": self.app.catalog[0]["name"],
                    "agent": "CODEX_CLI", "model": "test-model"}
         for invalid in (0, 101, 1.5, True):
             with self.assertRaises(ValueError):
@@ -63,7 +63,7 @@ class ApplicationTest(unittest.TestCase):
     def test_prompt_run_evaluation_and_revision_snapshot(self):
         prompt = self.store.prompts()[0]
         run = self.app.launch({
-            "prompt_id": prompt["id"], "codebase": "Next.js SaaS Starter",
+            "input_id": self.store.save_input(prompt["id"], "0.1.1")["id"], "codebase": "Next.js SaaS Starter",
             "advertiser": "yipee example", "agent": "CODEX_CLI", "model": "test-model",
         })
         self.app.jobs.submit(lambda: None).result(10)
