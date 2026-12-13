@@ -261,6 +261,89 @@ function artifact(title, value) {
     <pre>${escape(typeof value === "string" ? value : JSON.stringify(value, null, 2))}</pre></details>`;
 }
 
+function sessionTimeline(run) {
+  const { transcript, diff } = run.evidence || {};
+  const events = Array.isArray(transcript) ? [...transcript].sort((a, b) => a.seq - b.seq) : [];
+  const results = new Map();
+  const calls = new Set();
+  for (const { payload: p } of events) {
+    if (!p?.tool_id) continue;
+    if (p.type === "tool_call") calls.add(p.tool_id);
+    if (p.type === "tool_result") results.set(p.tool_id, p);
+  }
+  const start = Date.parse(events[0]?.observedAt);
+  const entries = [];
+  function add(kind, label, title, body, event, status = "") {
+    const seconds = Math.floor((Date.parse(event?.observedAt) - start) / 1000);
+    const time = seconds >= 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "";
+    entries.push({ kind, html: `<li data-kind="${kind}">
+      <details><summary>
+        <time title="${escape(event?.observedAt)}">${time}</time>
+        <span class="step-label">${label}</span>
+        <span class="step-title">${escape(title)}</span>
+        ${status ? `<span class="error">${escape(status)}</span>` : ""}
+      </summary>${body}</details></li>` });
+  }
+  const text = value => typeof value === "string" ? value : JSON.stringify(value ?? "", null, 2);
+  const block = value => `<pre>${escape(text(value))}</pre>`;
+  if (run.prompt_text) add("message", "Prompt", run.prompt_text, block(run.prompt_text));
+  for (const event of events) {
+    const p = event.payload;
+    if (p?.type === "agent_message") {
+      add("message", "Agent", p.text, block(p.text), event);
+    } else if (p?.type === "tool_call") {
+      const result = results.get(p.tool_id);
+      const output = result ? block(result.output || "No output") : "";
+      const status = result?.is_error || p.input?.status === "failed" ? "Failed" : "";
+      if (p.tool_kind === "file_edit" || p.name === "file_change") {
+        const files = (p.input?.changes || []).map(file =>
+          `${file.kind} · ${String(file.path).replace(/^\/gauge\/session\/workspace\//, "")}`);
+        add("change", "File edit", files.join(", ") || p.name, block(p.input) + output, event, status);
+      } else {
+        const command = p.input?.command;
+        const title = command ? String(command).replace(/^\/usr\/bin\/bash -lc '([\s\S]*)'$/, "$1") : p.name;
+        add("tool", "Tool call", title, block(command || p.input) + output, event, status);
+      }
+    } else if (p?.type === "tool_result" && !calls.has(p.tool_id)) {
+      add("tool", "Result", p.tool_kind || "Tool output", block(p.output), event, p.is_error ? "Failed" : "");
+    }
+  }
+  if (diff?.trim()) {
+    const lines = diff.split("\n");
+    const added = lines.filter(line => /^\+(?!\+\+ )/.test(line)).length;
+    const removed = lines.filter(line => /^-(?!-- )/.test(line)).length;
+    const patch = lines.map(line => {
+      const color = line.startsWith("+") ? "addition" : line.startsWith("-") ? "removal" : "";
+      return color ? `<span class="${color}">${escape(line)}</span>` : escape(line);
+    }).join("\n");
+    add("change", "Final diff", `Session total · +${added} −${removed} lines`, `<pre>${patch}</pre>`);
+  }
+  const filters = [["all", "All"], ["message", "Messages"], ["tool", "Tools"], ["change", "Changes"]];
+  return `<section class="card spaced timeline">
+    <div class="section-heading"><h2>Session timeline</h2>
+      <div class="step-filters">${filters.map(([key, label]) => {
+        const count = entries.filter(item => key === "all" || item.kind === key).length;
+        return `<button type="button" data-filter="${key}" aria-pressed="${key === "all"}" ${count ? "" : "disabled"}>${label} ${count}</button>`;
+      }).join("")}</div>
+    </div>
+    <p class="muted small">${events.length ? "Time since the first recorded event (m:ss). Expand a step to inspect it. Tool results appear with their calls." :
+      activeStatuses.has(run.status) ? "Session events will appear when the simulation finishes." : "No session events were recorded."}</p>
+    <ol>${entries.map(item => item.html).join("")}</ol>
+  </section>`;
+}
+
+document.addEventListener("click", event => {
+  const filter = event.target.closest(".timeline [data-filter]");
+  if (!filter) return;
+  const timeline = filter.closest(".timeline");
+  for (const option of timeline.querySelectorAll("[data-filter]")) {
+    option.setAttribute("aria-pressed", String(option === filter));
+  }
+  for (const row of timeline.querySelectorAll("[data-kind]")) {
+    row.hidden = filter.dataset.filter !== "all" && row.dataset.kind !== filter.dataset.filter;
+  }
+});
+
 function runDetail(run) {
   if (!run) return '<p class="muted loading">Loading test run…</p>';
   const evidence = run.evidence || {};
@@ -284,6 +367,7 @@ function runDetail(run) {
       ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
     </div>
     <section class="card spaced"><h2>Event scorecard</h2>${eventScorecard(result)}</section>
+    ${sessionTimeline(run)}
     <section class="card artifacts spaced"><div class="section-heading"><h2>Run evidence</h2></div>
       ${artifact("Prompt as run", run.prompt_text)}
       ${artifact("Agent transcript", evidence.transcript)}${artifact("Installation diff", evidence.diff)}

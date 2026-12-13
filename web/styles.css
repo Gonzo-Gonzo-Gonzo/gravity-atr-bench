@@ -179,3 +179,26 @@ textarea { min-height: 210px; resize: vertical; font-size: 14px; line-height: 1.
 .verdict-details { margin: 0; }
 .verdict-details dt { margin-top: 10px; font-weight: 650; }
 .verdict-details dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+
+.timeline .section-heading, .step-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.step-filters button { border: 1px solid var(--line); background: white; color: var(--muted); padding: 6px 10px; border-radius: 16px; font-size: 12px; }
+.step-filters button[aria-pressed="true"] { background: var(--accent); color: white; }
+.step-filters button:disabled { opacity: .55; cursor: default; }
+.timeline ol { list-style: none; margin: 16px 0 0; padding: 0; }
+.timeline li { --tone: #305e96; --tint: #edf4ff; position: relative; }
+.timeline [data-kind="tool"] { --tone: #675087; --tint: #f4effa; }
+.timeline [data-kind="change"] { --tone: #306341; --tint: #e7f4ea; }
+.timeline li::before { content: ""; position: absolute; inset: 0 auto 0 59px; width: 2px; background: var(--line); }
+.timeline summary { display: flex; align-items: center; gap: 10px; padding: 11px 6px 11px 0; font-size: 13px; }
+.timeline summary:hover, .timeline details[open] summary { background: #f7f9f5; }
+.timeline time { width: 44px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.timeline time::after { content: ""; position: absolute; left: 55px; top: 17px; width: 10px; height: 10px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 3px white; }
+.step-label { margin-left: 22px; flex: 0 0 70px; padding: 4px; font-size: 11px; font-weight: 650; text-align: center; background: var(--tint); color: var(--tone); border-radius: 5px; }
+.step-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline [data-kind="tool"] .step-title { font-family: Consolas, monospace; }
+.timeline summary::after { content: "›"; font-size: 18px; color: var(--muted); }
+.timeline details[open] summary::after { transform: rotate(90deg); }
+.timeline pre { margin: 0 0 6px 76px; padding: 12px; font-size: 12px; line-height: 1.6; background: #202920; color: #eef3ea; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 48vh; border-radius: 6px; }
+.timeline [data-kind="message"] pre { background: #f4f7fb; color: var(--ink); font-size: 14px; font-family: inherit; }
+.timeline .addition { color: #a4efb0; }
+.timeline .removal { color: #ffbba9; }
