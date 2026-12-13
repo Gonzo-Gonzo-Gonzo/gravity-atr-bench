@@ -13,12 +13,25 @@
       "required": [
         "name",
         "platform",
-        "repoUrl",
         "repoRef",
         "requirementsVersion",
         "eventRequirements"
       ],
+      "oneOf": [
+        { "required": ["repoUrl"] },
+        { "required": ["repoPath"] }
+      ],
       "properties": {
+        "repoPath": { "type": "string", "pattern": "^codebase-source/[a-zA-Z0-9_-]+\\.bundle$" },
+        "businessCategory": { "type": "string" },
+        "framework": { "type": "string" },
+        "programmingLanguage": { "type": "string" },
+        "architecture": { "type": "string" },
+        "complexity": { "type": "string" },
+        "repositoryOrigin": { "type": "string" },
+        "analyticsProviders": { "type": "array", "items": { "type": "string" } },
+        "paymentProvider": { "type": ["string", "null"] },
+        "benchmarkCategory": { "enum": ["Customer application", "Platform source code"] },
         "name": {
           "type": "string",
           "minLength": 1
