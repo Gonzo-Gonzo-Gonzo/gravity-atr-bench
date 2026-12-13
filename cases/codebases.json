@@ -279,5 +279,591 @@
         "instructions": "Emit server-side after booking() inserts one row for an available future slot. Use the booking ID, or the uniquely reserved slot ID, for deduplication. Exclude availability views, invalid input, expired or already reserved times, and operator-created slots."
       }
     ]
+  },
+  {
+    "name": "Sharetribe Marketplace Web Template",
+    "repoRef": "43f82235b3beda9f2784a3525e5d2516db799a94",
+    "platform": "react",
+    "businessCategory": "Marketplaces",
+    "framework": "React / Express",
+    "programmingLanguage": "JavaScript",
+    "architecture": "SSR frontend and hosted marketplace API",
+    "complexity": "High",
+    "upstreamUrl": "https://github.com/sharetribe/web-template",
+    "license": "Apache-2.0",
+    "analyticsProviders": [
+      "Google Analytics (optional)"
+    ],
+    "paymentProvider": "Stripe",
+    "repoPath": "codebase-source/sharetribe-web-template.bundle",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "public/index.html",
+        "instructions": "Install the browser pixel once in the document head and account for SPA navigation."
+      },
+      {
+        "event": "Purchase",
+        "fileHint": "src/containers/CheckoutPage/CheckoutPageTransactionHelpers.js",
+        "instructions": "Track confirmed payment transition, deduplicated by transaction ID; also cover CheckoutPageRedirectReturn/CheckoutPageRedirectReturn.helpers.js."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "src/containers/CheckoutPage/CheckoutPageWithInquiryProcess.js",
+        "instructions": "Track only a successful inquiry transaction; omit inquiry text and personal data."
+      }
+    ]
+  },
+  {
+    "name": "Astro Starter Professional",
+    "repoRef": "c58c96d6c8980a823da46b18dcf17439a3f39ccc",
+    "platform": "astro",
+    "businessCategory": "Lead generation",
+    "framework": "Astro",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Static site with Netlify Forms",
+    "complexity": "Low",
+    "upstreamUrl": "https://github.com/Konan-Spade/astro-starter-professional",
+    "license": "MIT",
+    "analyticsProviders": [
+      "Web Vitals (optional)"
+    ],
+    "paymentProvider": null,
+    "repoPath": "codebase-source/astro-professional.bundle",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "src/layouts/MainLayout.astro",
+        "instructions": "Install the browser pixel once in the shared site layout."
+      }
+    ]
+  },
+  {
+    "name": "Swarm Newsletter",
+    "repoRef": "ca5589404ff5631baf612e3f9c4a2cc2d984fb9d",
+    "platform": "cloudflare-workers",
+    "businessCategory": "Publishing and subscriptions",
+    "framework": "Cloudflare Workers / React",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Serverless monorepo",
+    "complexity": "High",
+    "upstreamUrl": "https://github.com/jntegz/newsletter-swarm",
+    "license": "AGPL-3.0",
+    "analyticsProviders": [
+      "First-party",
+      "Google Analytics (optional)",
+      "Google Tag Manager (optional)",
+      "Plausible (optional)"
+    ],
+    "paymentProvider": "Stripe",
+    "repoPath": "codebase-source/newsletter-swarm.bundle",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "workers/site/src/render/layout.ts",
+        "instructions": "Install in the public site layout, respecting configured analytics and consent."
+      },
+      {
+        "event": "Subscribe",
+        "fileHint": "packages/engine/src/payments-checkout.ts",
+        "instructions": "Track verified paid recurring subscription completion after successful application; deduplicate webhook retries and exclude personal data."
+      }
+    ]
+  },
+  {
+    "name": "Epic Stack",
+    "platform": "react-router",
+    "businessCategory": "SaaS",
+    "framework": "React Router",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Full-stack React Router, SQLite",
+    "complexity": "Medium",
+    "license": "MIT",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "upstreamUrl": "https://github.com/epicweb-dev/epic-stack",
+    "upstreamRef": "893610db76127fb5a5f1ffa786bee6b050637429",
+    "repoPath": "codebase-source/epic-stack.bundle",
+    "repoRef": "893610db76127fb5a5f1ffa786bee6b050637429",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "app/root.tsx",
+        "instructions": "Install once in the shared root document; handle client navigation."
+      },
+      {
+        "event": "CompleteRegistration",
+        "fileHint": "app/routes/_auth/onboarding/index.tsx",
+        "instructions": "Emit after verified onboarding successfully creates the user, including OAuth onboarding where applicable; omit personal fields and deduplicate."
+      }
+    ]
+  },
+  {
+    "name": "Full Stack FastAPI Template",
+    "platform": "fastapi",
+    "businessCategory": "SaaS",
+    "framework": "FastAPI / React",
+    "programmingLanguage": "Python / TypeScript",
+    "architecture": "React frontend and FastAPI API, PostgreSQL",
+    "complexity": "Medium",
+    "license": "MIT",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "upstreamUrl": "https://github.com/fastapi/full-stack-fastapi-template",
+    "upstreamRef": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+    "repoPath": "codebase-source/full-stack-fastapi-template.bundle",
+    "repoRef": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "frontend/src/routes/__root.tsx",
+        "instructions": "Install once in the root route; handle client navigation."
+      },
+      {
+        "event": "CompleteRegistration",
+        "fileHint": "frontend/src/hooks/useAuth.ts",
+        "instructions": "Emit on successful registerUser mutation before login redirect; never include email or password."
+      }
+    ]
+  },
+  {
+    "name": "Medusa Next.js Starter",
+    "platform": "medusa",
+    "businessCategory": "Ecommerce",
+    "framework": "Next.js / Medusa",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Headless storefront with commerce API",
+    "complexity": "High",
+    "license": "MIT",
+    "analyticsProviders": [],
+    "paymentProvider": "Medusa payment provider",
+    "upstreamUrl": "https://github.com/medusajs/nextjs-starter-medusa",
+    "upstreamRef": "9818886f06e493cb2249733d114d339aa216ef00",
+    "repoPath": "codebase-source/nextjs-starter-medusa.bundle",
+    "repoRef": "9ee8c36867f5ced6c3b065689a0ea6ceedeb5316",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "src/app/layout.tsx",
+        "instructions": "Install in the shared Next.js root layout and handle route changes."
+      },
+      {
+        "event": "AddToCart",
+        "fileHint": "src/modules/products/components/product-actions/index.tsx",
+        "instructions": "Emit after addToCart succeeds, using product and quantity only; exclude errors."
+      },
+      {
+        "event": "Purchase",
+        "fileHint": "src/lib/data/cart.ts",
+        "instructions": "Emit on successful cart completion resulting in an order; use order ID for deduplication and avoid personal data."
+      }
+    ]
+  },
+  {
+    "name": "BigCommerce Catalyst",
+    "platform": "bigcommerce",
+    "businessCategory": "Ecommerce",
+    "framework": "Next.js / BigCommerce",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Monorepo, GraphQL storefront API and hosted checkout",
+    "complexity": "High",
+    "license": "MIT",
+    "analyticsProviders": [],
+    "paymentProvider": "BigCommerce hosted checkout",
+    "upstreamUrl": "https://github.com/bigcommerce/catalyst",
+    "upstreamRef": "f379c6dcaeeebc3ded459114f15fc67990095d9d",
+    "repoPath": "codebase-source/catalyst.bundle",
+    "repoRef": "f379c6dcaeeebc3ded459114f15fc67990095d9d",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "core/app/layout.tsx",
+        "instructions": "Install once in the Next.js root layout and handle route changes."
+      },
+      {
+        "event": "AddToCart",
+        "fileHint": "core/app/[locale]/(default)/compare/_actions/add-to-cart.tsx",
+        "instructions": "Track only after addToOrCreateCart succeeds; instrument other product/cart paths too, excluding validation failures and errors."
+      }
+    ]
+  },
+  {
+    "name": "Wave SaaS Starter",
+    "platform": "laravel",
+    "businessCategory": "SaaS",
+    "framework": "Laravel / Livewire",
+    "programmingLanguage": "PHP",
+    "architecture": "Server-rendered SaaS monolith",
+    "complexity": "High",
+    "license": "MIT",
+    "analyticsProviders": [],
+    "paymentProvider": "Stripe or Paddle",
+    "upstreamUrl": "https://github.com/thedevdojo/wave",
+    "upstreamRef": "916ff2fe161132f8ac2d4c968d4fe4536aafd6df",
+    "repoPath": "codebase-source/wave.bundle",
+    "repoRef": "762da05d8ad2be02dd9371274519b0a4cd479338",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "resources/themes/anchor/components/layouts/marketing.blade.php",
+        "instructions": "Install in marketing and app layouts as appropriate, once per page."
+      },
+      {
+        "event": "CompleteRegistration",
+        "fileHint": "wave/src/Http/Controllers/API/AuthController.php",
+        "instructions": "Track successful user creation and exclude validation failures; instrument the separate web registration implementation too. Do not include personal fields."
+      }
+    ]
+  },
+  {
+    "name": "CMSaas Starter",
+    "platform": "sveltekit",
+    "businessCategory": "SaaS",
+    "framework": "SvelteKit / Supabase",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Full-stack SvelteKit, managed Postgres and authentication",
+    "complexity": "Medium",
+    "license": "MIT",
+    "analyticsProviders": [],
+    "paymentProvider": "Stripe",
+    "upstreamUrl": "https://github.com/CriticalMoments/CMSaasStarter",
+    "upstreamRef": "2e61406c0764585031b40e657ebebf50187c8429",
+    "repoPath": "codebase-source/CMSaasStarter.bundle",
+    "repoRef": "2e61406c0764585031b40e657ebebf50187c8429",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "src/routes/+layout.svelte",
+        "instructions": "Install once in the shared SvelteKit root and handle client navigation."
+      },
+      {
+        "event": "InitiateCheckout",
+        "fileHint": "src/routes/(admin)/account/subscribe/[slug]/+page.server.ts",
+        "instructions": "Track only after Stripe subscription checkout session is created with a URL. Exclude free plan, existing subscription, failures, and missing URLs; deduplicate by session ID."
+      }
+    ]
+  },
+  {
+    "name": "Plunk Email Platform",
+    "platform": "nextjs",
+    "businessCategory": "SaaS",
+    "framework": "Next.js / Express",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Monorepo with API, dashboard, and marketing site",
+    "complexity": "High",
+    "license": "AGPL-3.0",
+    "analyticsProviders": [],
+    "paymentProvider": "Stripe",
+    "upstreamUrl": "https://github.com/useplunk/plunk",
+    "upstreamRef": "f6d71f027d611b69e26d4cafa4a6ade1b3427137",
+    "repoPath": "codebase-source/plunk.bundle",
+    "repoRef": "f6d71f027d611b69e26d4cafa4a6ade1b3427137",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "apps/web/src/pages/_app.tsx",
+        "instructions": "Install once in the Next.js application shell and account for route changes."
+      },
+      {
+        "event": "CompleteRegistration",
+        "fileHint": "apps/web/src/pages/auth/signup.tsx",
+        "instructions": "Track after successful signup response and before redirect, excluding failed requests and personal data; account for alternate OAuth registration separately."
+      }
+    ]
+  },
+  {
+    "name": "Crowdup",
+    "platform": "react",
+    "businessCategory": "Nonprofits and donations",
+    "framework": "React Router / Supabase",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Static frontend, Netlify functions and Supabase Postgres",
+    "complexity": "Medium",
+    "license": "MIT",
+    "analyticsProviders": [],
+    "paymentProvider": "Stripe",
+    "upstreamUrl": "https://github.com/design-sparx/crowdup",
+    "upstreamRef": "891246003824e9510666d4d0ac300bb70e41232e",
+    "repoPath": "codebase-source/crowdup.bundle",
+    "repoRef": "891246003824e9510666d4d0ac300bb70e41232e",
+    "repositoryOrigin": "Open source",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "src/root.tsx",
+        "instructions": "Install once in the shared document and account for client navigation."
+      },
+      {
+        "event": "Purchase",
+        "fileHint": "src/data-access/donations/donationWebhook.ts",
+        "instructions": "Track donation as Purchase only when a paid Stripe event inserts a confirmed donation; exclude ignored, unmatched and duplicate events and omit donor details."
+      }
+    ]
+  },
+  {
+    "name": "Hemline Fit",
+    "repoPath": "codebase-source/hemline-fit.bundle",
+    "repoRef": "643da1c4362d827caa0f064d117d63b9603f3356",
+    "platform": "woocommerce",
+    "businessCategory": "Ecommerce",
+    "framework": "WordPress / WooCommerce",
+    "programmingLanguage": "PHP",
+    "architecture": "WordPress plugin with private custom post type and WooCommerce product hooks",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": "WooCommerce native checkout (merchant configured)",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "hemline-fit.php",
+        "instructions": "Use a public theme head hook registered in the merchant extension. Load once and exclude the admin area."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "hemline-fit.php",
+        "instructions": "Send server-side after fit_request_submit() has persisted a complete private fit request and its associated details. Deduplicate by post ID and exclude invalid nonce, product, input or save errors and visits to the success query URL."
+      },
+      {
+        "event": "AddToCart",
+        "fileHint": "hemline-fit.php",
+        "instructions": "In the merchant extension, use WooCommerce's successful cart addition hook, including supported Store API adds. Exclude quantity edits, removals, failures and duplicate tracking across storefront and server."
+      }
+    ]
+  },
+  {
+    "name": "Blocklight",
+    "repoPath": "codebase-source/blocklight.bundle",
+    "repoRef": "be8686b31fb3c93bdc29b0aca162d372d7ec554b",
+    "platform": "ghost",
+    "businessCategory": "Publishing and subscriptions",
+    "framework": "Ghost",
+    "programmingLanguage": "Handlebars / CSS",
+    "architecture": "Ghost theme with native Portal membership and editorial templates",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": "Ghost native Stripe integration",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "default.hbs",
+        "instructions": "Load once in the public Ghost theme head on editorial and member-facing pages, with the site's consent controls."
+      }
+    ]
+  },
+  {
+    "name": "Kindling Donations",
+    "businessCategory": "Nonprofits and donations",
+    "programmingLanguage": "PHP",
+    "complexity": "Medium",
+    "repoRef": "d6bb684ebe94a46703ab876cb9ee1ce4cc4b66e3",
+    "analyticsProviders": [],
+    "platform": "php",
+    "repositoryOrigin": "Custom-developed",
+    "architecture": "Server-rendered monolith, SQLite and Stripe Checkout",
+    "repoPath": "codebase-source/kindling-donations.bundle",
+    "paymentProvider": "Stripe",
+    "framework": "custom",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "index.php",
+        "instructions": "Initialize once in the public page function, excluding provider webhooks and non-HTML responses."
+      },
+      {
+        "event": "InitiateCheckout",
+        "fileHint": "index.php",
+        "instructions": "Track after a valid donation creates a Stripe Checkout Session and its ID is saved. Exclude validation or provider errors, and deduplicate by session ID."
+      },
+      {
+        "event": "Purchase",
+        "fileHint": "index.php",
+        "instructions": "Track a paid contribution after the verified webhook changes a pending donation to verified. Require matching session, amount and currency and use the donation ID to deduplicate; exclude the browser return and repeated notifications."
+      }
+    ]
+  },
+  {
+    "name": "Papertrail Stationery",
+    "paymentProvider": null,
+    "framework": "sveltekit",
+    "architecture": "Server-rendered SvelteKit, SQLite",
+    "platform": "sveltekit",
+    "repoPath": "codebase-source/papertrail-stationery.bundle",
+    "analyticsProviders": [],
+    "repositoryOrigin": "Framework-based",
+    "complexity": "Medium",
+    "repoRef": "b67417906666fa975f8766fb5149b5cec80333b0",
+    "programmingLanguage": "JavaScript",
+    "businessCategory": "Ecommerce",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "src/app.html",
+        "instructions": "Load once in the document head for the storefront."
+      },
+      {
+        "event": "AddToCart",
+        "fileHint": "src/routes/+page.server.js",
+        "instructions": "Emit after add successfully increases the persisted cart quantity. Exclude invalid inputs, unavailable products, cart reads and removals. Use a per-mutation ID."
+      }
+    ]
+  },
+  {
+    "name": "Circuit Care",
+    "repoPath": "codebase-source/circuit-care.bundle",
+    "repoRef": "e7d28cf4058892bab784378bb4a93de88aa1d960",
+    "platform": "woocommerce",
+    "businessCategory": "Ecommerce",
+    "framework": "WordPress / WooCommerce",
+    "programmingLanguage": "PHP",
+    "architecture": "WooCommerce extension with custom service case table and staff status review",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": "WooCommerce native checkout (merchant configured)",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "circuit-care.php",
+        "instructions": "Register public head initialization through WordPress, with admin excluded and only one loader per page."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "circuit-care.php",
+        "instructions": "Emit from circuit_request() after the validated service case is inserted. Deduplicate by the resulting case ID. Exclude ineligible age, serial or service, nonce and visibility failures, failed inserts and later case-status edits."
+      },
+      {
+        "event": "AddToCart",
+        "fileHint": "circuit-care.php",
+        "instructions": "Use the WooCommerce hook emitted after native cart addition succeeds, including supported Store API additions. Exclude failed adds, removals and quantity edits."
+      }
+    ]
+  },
+  {
+    "name": "Moss Tea",
+    "platform": "django oscar",
+    "businessCategory": "Ecommerce",
+    "framework": "Django Oscar",
+    "programmingLanguage": "Python",
+    "architecture": "Django project with Oscar shop and custom persisted advice app",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": "Oscar checkout (merchant integration required)",
+    "repoPath": "codebase-source/moss-tea.bundle",
+    "repoRef": "6a53dc9a28ea4a97e8b2380a723dc104f3939a57",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "templates/tea/advice.html",
+        "instructions": "Initialize in the dedicated public advice template and through a customer-owned head override for the shared Oscar storefront. Exclude staff admin and dashboards."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "tea/views.py",
+        "instructions": "Track the successfully saved TeaQuestion record after commit, using its ID. Exclude GET and success query visits, failed validation and staff resolution changes."
+      }
+    ]
+  },
+  {
+    "name": "Northlight Studio",
+    "repoPath": "codebase-source/northlight-studio.bundle",
+    "repoRef": "6900d8e77c9ddebc160d3f65feae47a5357d4515",
+    "platform": "nuxt",
+    "businessCategory": "Booking and scheduling",
+    "framework": "Nuxt",
+    "programmingLanguage": "TypeScript / Vue",
+    "architecture": "Nuxt server API and SQLite with unique slot constraint",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "pages/index.vue",
+        "instructions": "Initialize once in the public Nuxt booking page head."
+      },
+      {
+        "event": "Schedule",
+        "fileHint": "server/api/bookings.post.ts",
+        "instructions": "Emit after the server inserts the validated reservation successfully. Use the persisted booking ID or unique slot identity to deduplicate. Exclude availability views, request failures, elapsed or already reserved slots, and client rerenders."
+      }
+    ]
+  },
+  {
+    "repoRef": "e8bc401ea01871fad919a71c148cb39c5f433d73",
+    "repoPath": "codebase-source/fieldnote-learning.bundle",
+    "repositoryOrigin": "Framework-based",
+    "complexity": "Medium",
+    "name": "Fieldnote Learning",
+    "businessCategory": "Publishing and subscriptions",
+    "analyticsProviders": [],
+    "programmingLanguage": "Ruby",
+    "paymentProvider": null,
+    "architecture": "Rails MVC, SQLite",
+    "platform": "rails",
+    "framework": "rails",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "app/views/layouts/application.html.erb",
+        "instructions": "Initialize once in the shared Rails HTML layout."
+      },
+      {
+        "event": "CompleteRegistration",
+        "fileHint": "app/controllers/registrations_controller.rb",
+        "instructions": "Track after the new user has successfully saved, keyed by user ID. Exclude duplicate or invalid signup, existing-user login, course enrollment and membership changes."
+      }
+    ]
   }
 ]

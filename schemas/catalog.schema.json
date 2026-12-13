@@ -30,6 +30,7 @@
         "complexity": { "type": "string" },
         "repositoryOrigin": { "type": "string" },
         "upstreamUrl": { "type": "string", "format": "uri" },
+        "upstreamRef": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
         "license": { "type": "string" },
         "analyticsProviders": { "type": "array", "items": { "type": "string" } },
         "paymentProvider": { "type": ["string", "null"] },
