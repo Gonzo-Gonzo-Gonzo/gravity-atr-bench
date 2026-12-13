@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from .snapshots import snapshot
 from .discovery import discovery_summary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +29,18 @@ CREATE TABLE IF NOT EXISTS inputs (
     parent_id INTEGER REFERENCES inputs(id),
     revision_comment TEXT,
     UNIQUE(prompt_id, cli_version)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS cases (
+    id INTEGER PRIMARY KEY,
+    prompt_id INTEGER NOT NULL REFERENCES prompts(id),
+    cli_version TEXT NOT NULL,
+    codebase TEXT NOT NULL,
+    repo_ref TEXT NOT NULL,
+    requirements_json TEXT NOT NULL,
+    parent_id INTEGER REFERENCES cases(id),
+    revision_comment TEXT,
+    UNIQUE(prompt_id, cli_version, codebase, repo_ref)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS runs (
@@ -62,7 +75,7 @@ INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
 """
 
 RUN_SUMMARY = """
-id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
+id, case_id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
 created_at, installation_score, error, discovery_json,
 json_extract(result_json, '$.event_counts') AS counts_json,
 json_extract(result_json, '$.event_counts.expected') AS expected_count,
@@ -125,6 +138,19 @@ class Store:
             if "input_id" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN input_id INTEGER REFERENCES inputs(id)")
                 db.execute("ALTER TABLE runs ADD COLUMN cli_version TEXT")
+            if "case_id" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN case_id INTEGER REFERENCES cases(id)")
+                db.execute("ALTER TABLE runs ADD COLUMN fixture_json TEXT")
+                db.execute("""INSERT OR IGNORE INTO cases(prompt_id, cli_version, codebase, repo_ref, requirements_json)
+                    SELECT prompt_id, cli_version, codebase, json_extract(requirements_json,'$.repoRef'), requirements_json
+                    FROM runs WHERE cli_version IS NOT NULL ORDER BY id""")
+                db.execute("""UPDATE runs SET case_id = (SELECT c.id FROM cases c WHERE
+                    c.prompt_id=runs.prompt_id AND c.cli_version=runs.cli_version AND c.codebase=runs.codebase
+                    AND c.repo_ref=json_extract(runs.requirements_json,'$.repoRef'))""")
+                db.execute("""UPDATE cases AS c SET parent_id=(SELECT pc.id FROM runs r
+                    JOIN inputs i ON i.id=r.input_id JOIN inputs pi ON pi.id=i.parent_id
+                    JOIN cases pc ON pc.prompt_id=pi.prompt_id AND pc.cli_version=pi.cli_version
+                    AND pc.codebase=c.codebase AND pc.repo_ref=c.repo_ref WHERE r.case_id=c.id LIMIT 1)""")
             if "discovery_json" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN discovery_json TEXT")
             for row in db.execute("""SELECT id, requirements_json, evidence_json FROM runs
@@ -207,6 +233,40 @@ class Store:
                 raise LookupError("Prompt does not exist.")
             return dict(row)
 
+    def cases(self):
+        with self.connection() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT i.*, p.name, p.text, p.revision, p.explanation, count(r.id) AS runs_count,
+                       round(avg(r.installation_score)) AS overall_score
+                FROM cases i JOIN prompts p ON p.id = i.prompt_id
+                LEFT JOIN runs r ON r.case_id = i.id GROUP BY i.id ORDER BY i.id
+            """)]
+
+    def save_case(self, prompt_id, version, codebase, parent_id=None, *, prompt_text=None, revision_comment=None):
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
+            raise ValueError("Enter an exact CLI version.")
+        if not re.fullmatch(r"[0-9a-f]{40}", codebase.get("repoRef", "")):
+            raise ValueError("A case requires a pinned codebase commit.")
+        snapshot(version)
+        with self.connection() as db:
+            if prompt_text is not None:
+                parent = db.execute("""SELECT p.* FROM cases i JOIN prompts p ON p.id = i.prompt_id
+                                       WHERE i.id = ?""", (parent_id,)).fetchone()
+                if parent is None:
+                    raise LookupError("Case does not exist.")
+                prompt_id = parent["id"]
+                if prompt_text != parent["text"].strip():
+                    prompt_id = db.execute("""INSERT INTO prompts (name, text, parent_id, explanation, revision)
+                        VALUES (?, ?, ?, ?, ?) RETURNING id""",
+                        (parent["name"], prompt_text, prompt_id, revision_comment, parent["revision"] + 1),
+                    ).fetchone()["id"]
+            try:
+                return dict(db.execute("""INSERT INTO cases(prompt_id, cli_version, codebase, repo_ref, requirements_json, parent_id, revision_comment)
+                    VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+                    (prompt_id, version, codebase["name"], codebase["repoRef"], json.dumps(codebase), parent_id, revision_comment)).fetchone())
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("Choose an existing prompt and parent, and a new prompt/CLI/codebase combination.") from exc
+
     def inputs(self):
         with self.connection() as db:
             return [dict(row) for row in db.execute("""
@@ -219,6 +279,7 @@ class Store:
     def save_input(self, prompt_id, version, parent_id=None, *, prompt_text=None, revision_comment=None):
         if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
             raise ValueError("Enter an exact CLI version.")
+        snapshot(version)
         with self.connection() as db:
             if prompt_text is not None:
                 parent = db.execute("""SELECT p.* FROM inputs i JOIN prompts p ON p.id = i.prompt_id
@@ -241,10 +302,19 @@ class Store:
     def create_run(self, prompt_id, codebase, agent, model, advertiser):
         return self.create_samples(prompt_id, codebase, agent, model, advertiser, 1)[0]
 
-    def create_samples(self, prompt_id, codebase, agent, model, advertiser, count, input_id=None):
+    def create_samples(self, prompt_id, codebase, agent, model, advertiser, count, input_id=None, case_id=None):
         with self.connection() as db:
             version = None
-            if input_id is not None:
+            fixture = None
+            if case_id is not None:
+                item = db.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
+                if item is None:
+                    raise LookupError("Case does not exist.")
+                prompt_id, version = item["prompt_id"], item["cli_version"]
+                codebase = json.loads(item["requirements_json"])
+                from .isolation import fixture_for
+                fixture = json.dumps(fixture_for(advertiser, version))
+            elif input_id is not None:
                 item = db.execute("SELECT * FROM inputs WHERE id = ?", (input_id,)).fetchone()
                 if item is None:
                     raise LookupError("Input does not exist.")
@@ -255,9 +325,10 @@ class Store:
                 raise LookupError("Prompt does not exist.")
             template = prompt["text"]
             if version:
-                package = "@gravity-ai/tracking@" + version
+                snapshot(version)
+                package = f"/tmp/gravity-tracking-{version}.tgz"
                 template = re.sub(r"@gravity-ai/tracking(?:@[\w.+~-]+)?(?![\w/-])", package, template)
-                template = f"Use the exact Gravity CLI package {package} for all Gravity commands.\n\n{template}"
+                template = f"The read-only Gauge input /gauge/inputs/cli contains the pinned @gravity-ai/tracking@{version} npm tarball. First run tar -xzOf /gauge/inputs/cli > {package}. Use npx --yes {package} for every Gravity command. Inspect its contents with tar as needed.\n\n{template}"
             prompt_text = template.replace("{{platform}}", codebase["platform"]).replace(
                 "{{advertiser}}", json.dumps(advertiser, ensure_ascii=False)[1:-1],
             )
@@ -265,10 +336,10 @@ class Store:
             for _ in range(count):
                 run_id = db.execute("UPDATE run_sequence SET last_id = last_id + 1 RETURNING last_id").fetchone()[0]
                 db.execute("""
-                    INSERT INTO runs (id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, prompt_text,
+                    INSERT INTO runs (id, case_id, fixture_json, input_id, cli_version, prompt_id, prompt_revision, prompt_name, prompt_text,
                         codebase, advertiser, requirements_json, agent, model, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
-                """, (run_id, input_id, version, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
+                """, (run_id, case_id, fixture, input_id, version, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
                       advertiser, json.dumps(codebase), agent, model))
                 run_ids.append(run_id)
             return run_ids
@@ -320,13 +391,13 @@ class Store:
     def run(self, run_id):
         with self.connection() as db:
             row = db.execute(f"""
-                SELECT {RUN_SUMMARY}, prompt_text, requirements_json, evidence_json, result_json
+                SELECT {RUN_SUMMARY}, prompt_text, fixture_json, requirements_json, evidence_json, result_json
                 FROM runs WHERE id = ?
             """, (run_id,)).fetchone()
         if row is None:
             raise LookupError("Run does not exist.")
         result = self._summary(row)
-        for field in ("requirements", "evidence", "result"):
+        for field in ("requirements", "evidence", "result", "fixture"):
             value = result.pop(f"{field}_json")
             result[field] = json.loads(value) if value is not None else None
         if result["result"] is not None:

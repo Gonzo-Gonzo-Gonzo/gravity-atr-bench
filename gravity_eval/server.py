@@ -7,6 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from .snapshots import versions
 from .judge import evaluate
 from .store import ROOT, Store
 
@@ -56,11 +57,17 @@ class Application:
         self.judge = judge
         self.jobs = ThreadPoolExecutor(max_workers=1)
 
-    def launch(self, data):
+    def codebase(self, data):
         name = required_text(data, "codebase", 120)
-        selected = next((item for item in self.catalog if item["name"] == name), None)
-        if selected is None:
-            raise LookupError("Codebase does not exist.")
+        for base in self.catalog:
+            if base["name"] == name:
+                return base
+        raise LookupError("Codebase does not exist.")
+
+    def launch(self, data):
+        selected = None
+        if "case_id" not in data:
+            selected = self.codebase(data)
         agent = required_text(data, "agent", 30)
         if agent != "CODEX_CLI":
             raise ValueError("Select a model for the isolated Codex harness.")
@@ -70,7 +77,9 @@ class Application:
         count = data.get("sample_size", 1)
         if type(count) is not int or not 1 <= count <= 100:
             raise ValueError("Sample size must be a whole number from 1 to 100.")
-        ids = self.store.create_samples(None, selected, agent, model_id(data), advertiser, count, identifier(data.get("input_id")))
+        ids = self.store.create_samples(None, selected, agent, model_id(data), advertiser, count,
+            input_id=identifier(data.get("input_id")) if selected else None,
+            case_id=None if selected else identifier(data.get("case_id")))
         for run_id in ids:
             self.jobs.submit(self.run_simulation, run_id)
         if "sample_size" in data:
@@ -104,8 +113,8 @@ class Application:
 def simulate(run):
     from .gauge import simulate as simulate_with_gauge
     from .isolation import GATEWAY_URL, PIXEL_ID, PIXEL_SCRIPT_URL, fixture_for
-    fixture = fixture_for(advertiser=run["advertiser"])
-    evidence = simulate_with_gauge(run["id"], run["prompt_text"], run["requirements"], run["agent"], run["model"], fixture)
+    fixture = run.get("fixture") or fixture_for(run["advertiser"], run["cli_version"])
+    evidence = simulate_with_gauge(run["id"], run["prompt_text"], run["requirements"], run["agent"], run["model"], fixture, run["cli_version"])
     evidence["fixture_context"] = {
         "advertiser": run["advertiser"], "pixel_id": PIXEL_ID,
         "pixel_script_url": PIXEL_SCRIPT_URL, "gateway_url": GATEWAY_URL,
@@ -137,8 +146,12 @@ class Handler(BaseHTTPRequestHandler):
                 if path in STATIC:
                     name, content_type = STATIC[path]
                     return self.send_content((ROOT / "web" / name).read_bytes(), content_type)
+                if path == "/api/cli-versions":
+                    return self.respond(versions())
                 if path == "/api/catalog":
                     return self.respond(app.catalog)
+                if path == "/api/cases":
+                    return self.respond(app.store.cases())
                 if path == "/api/inputs":
                     return self.respond(app.store.inputs())
                 if path == "/api/prompts":
@@ -156,6 +169,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond({"deleted": run_id})
             else:
                 data = self.read_json()
+                if path == "/api/cases":
+                    if "prompt_text" in data:
+                        return self.respond(app.store.save_case(
+                            None, required_text(data, "cli_version", 100), app.codebase(data), identifier(data.get("parent_id")),
+                            prompt_text=required_text(data, "prompt_text", 30000),
+                            revision_comment=required_text(data, "revision_comment", 4000),
+                        ))
+                    return self.respond(app.store.save_case(identifier(data.get("prompt_id")),
+                        required_text(data, "cli_version", 100), app.codebase(data),
+                        identifier(data["parent_id"]) if data.get("parent_id") is not None else None))
                 if path == "/api/inputs":
                     if "prompt_text" in data:
                         return self.respond(app.store.save_input(

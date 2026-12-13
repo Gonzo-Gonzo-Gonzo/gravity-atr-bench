@@ -1,5 +1,5 @@
 FROM ghcr.io/gauge-sh/gauge-gateway@sha256:ab5489cfe65feb717a79d7be6bd76be8bf915f3e44a5e832cee313772e590e1c
-LABEL sh.gravity-eval.gateway="1"
+LABEL sh.gravity-eval.gateway="2"
 COPY gateway/entrypoint.sh /gateway/gravity-entrypoint.sh
 COPY gateway/policy.py /gateway/gravity_policy.py
 ENTRYPOINT ["/bin/sh", "/gateway/gravity-entrypoint.sh"]

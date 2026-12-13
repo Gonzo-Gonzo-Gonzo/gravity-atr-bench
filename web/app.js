@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { catalog: [], inputs: [], prompts: [], runs: [], detail: null, progressRuns: null, promptFilter: "", loaded: false };
-const pages = { overview: "Overview", inputs: "Inputs", progress: "Progress", codebases: "Codebases", runs: "Test runs" };
+const state = { catalog: [], cases: [], prompts: [], runs: [], detail: null, progressRuns: null, promptFilter: "", loaded: false };
+const pages = { overview: "Overview", cases: "Cases", progress: "Progress", codebases: "Codebases", runs: "Test runs" };
 const activeStatuses = new Set(["queued", "running", "evaluating"]);
 const statusNames = {
   queued: "Queued",
@@ -114,12 +114,12 @@ const runFolder = (run) => `.gravity/runs/${run.id}`;
 function runTable(runs) {
   if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
   return `<div class="table-wrap"><table><thead><tr>
-    <th scope="col">Folder</th><th scope="col">Codebase</th><th scope="col">Input</th><th scope="col">Model</th>
+    <th scope="col">Folder</th><th scope="col">Codebase</th><th scope="col">Case</th><th scope="col">Model</th>
     <th scope="col">Status</th><th scope="col">Discovered</th><th scope="col">Installed</th><th scope="col">Installation quality</th><th scope="col">Started</th><th scope="col">Actions</th>
     </tr></thead><tbody>${runs.map((run) => `<tr>
       <td><code title="${escape(runFolder(run))}">${escape(run.id)}</code></td>
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
-      <td>${run.input_id ? `Input #${run.input_id} · CLI ${escape(run.cli_version)} · ` : "Legacy · "}${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)} (#${escape(run.prompt_id)})</span>` : ""}</td>
+      <td>${run.case_id ? `Case #${run.case_id} · CLI ${escape(run.cli_version)} · ` : "Legacy · "}${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)} (#${escape(run.prompt_id)})</span>` : ""}</td>
       <td>${escape(run.model)}</td>
       <td>${pill(run.status)}</td>
       <td class="scored">${run.event_counts?.discovered == null ? "-" : run.event_counts.discovery_unknown === run.expected_count ? "Unknown" : `${run.event_counts.discovered}/${run.expected_count}`}</td>
@@ -266,12 +266,12 @@ function discoveryOverview(runs) {
 function overview() {
   const lineages = new Map();
   for (const run of state.runs) {
-    lineages.set(String(run.input_id || `legacy-${run.prompt_id}`), `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}`);
+    lineages.set(String(run.case_id || `legacy-${run.prompt_id}`), `${run.case_id ? `Case #${run.case_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}`);
   }
-  const filter = lineages.size ? `<label class="filter">Input
+  const filter = lineages.size ? `<label class="filter">Case
       <select id="score-filter">${selectOptions([["", "All versions"], ...lineages], state.promptFilter)}</select></label>` : "";
   const runs = state.promptFilter
-    ? state.runs.filter((run) => String(run.input_id || `legacy-${run.prompt_id}`) === state.promptFilter)
+    ? state.runs.filter((run) => String(run.case_id || `legacy-${run.prompt_id}`) === state.promptFilter)
     : state.runs;
   return heading("Evaluation overview", "Compare how reliably prompts install tracking across codebases and models.") + `
     ${filter}
@@ -282,7 +282,7 @@ function overview() {
 }
 
 function revisionLabel(prompt) {
-  if (prompt.cli_version) return `Input #${prompt.id} · ${prompt.name} v${prompt.revision} · CLI ${prompt.cli_version}`;
+  if (prompt.cli_version) return `Case #${prompt.id} · ${prompt.name} v${prompt.revision} · ${prompt.codebase} · CLI ${prompt.cli_version}`;
   return `${prompt.name} · v${prompt.revision} (#${prompt.id})`;
 }
 
@@ -324,7 +324,7 @@ function progressPoints(runs, key, metric) {
     if (["model", "codebase"].some(field => progressSelection[field].size && !progressSelection[field].has(run[field]))) continue;
     const [value, weight] = progressSample(run, key, metric);
     if (!Number.isFinite(value) || !Number.isFinite(weight) || weight <= 0) continue;
-    const promptKey = run.input_id;
+    const promptKey = run.case_id;
     const total = totals.get(promptKey) || { sum: 0, weight: 0, runs: 0 };
     total.sum += value;
     total.weight += weight;
@@ -332,7 +332,7 @@ function progressPoints(runs, key, metric) {
     totals.set(promptKey, total);
   }
 
-  const prompts = [...state.inputs].sort((a, b) => a.id - b.id);
+  const prompts = [...state.cases].sort((a, b) => a.id - b.id);
   const byId = new Map();
   let nextColor = 0;
   for (const prompt of prompts) {
@@ -377,7 +377,7 @@ function progressChart(points, metric) {
 
   return `<div class="progress-plot" tabindex="0" role="region" aria-label="Scrollable revision chart">
     <svg width="${width}" height="390" viewBox="0 0 ${width} 390" role="img" aria-labelledby="progress-chart-title">
-      <title id="progress-chart-title">${metric.label} by Input. Values are also listed below.</title>
+      <title id="progress-chart-title">${metric.label} by Case. Values are also listed below.</title>
       <text x="${plot.left}" y="22" class="progress-axis-title">${metric.label} (${metric.unit})</text>
       ${Array.from({ length: 6 }, (_, index) => {
         const y = plot.bottom - (plot.bottom - plot.top) * index / 5;
@@ -390,12 +390,12 @@ function progressChart(points, metric) {
         `<line x1="${parent.x}" y1="${parent.y}" x2="${x}" y2="${y}" stroke="${color}" stroke-width="2.5"/>`).join("")}
       ${measured.map(({ prompt, x, y, value, runs, color }) => `<circle cx="${x}" cy="${y}" r="5" fill="${color}" stroke="white" stroke-width="1.5">
         <title>${escape(revisionLabel(prompt))} · ${format(value)} · ${runs} ${runs === 1 ? "run" : "runs"}</title></circle>`).join("")}
-      <text x="${(plot.left + plot.right) / 2}" y="378" text-anchor="middle" class="progress-axis-title">Inputs in creation order</text>
+      <text x="${(plot.left + plot.right) / 2}" y="378" text-anchor="middle" class="progress-axis-title">Cases in creation order</text>
     </svg>
   </div>
   <details class="progress-values"><summary>Chart values</summary>
     <div class="progress-table"><table>
-      <thead><tr><th>Input</th><th>Parent</th><th>${metric.label}</th><th>Runs</th></tr></thead>
+      <thead><tr><th>Case</th><th>Parent</th><th>${metric.label}</th><th>Runs</th></tr></thead>
       <tbody>${measured.map(({ prompt, parent, color, value, runs }) => `<tr>
         <td><span class="progress-swatch" style="background:${color}"></span>${escape(revisionLabel(prompt))}</td>
         <td>${parent ? `#${escape(parent.prompt.id)}` : "—"}</td><td>${format(value)}</td><td>${runs}</td>
@@ -405,7 +405,7 @@ function progressChart(points, metric) {
 }
 
 function progressPage() {
-  const title = heading("Progress", "Compare evaluation results across Inputs.");
+  const title = heading("Progress", "Compare evaluation results across Cases.");
   if (!state.progressRuns) return title + '<p class="muted loading">Loading evaluation progress…</p>';
   const runs = state.progressRuns;
   const key = progressSelection.metric;
@@ -426,9 +426,9 @@ function progressPage() {
 }
 
 function promptList() {
-  const create = button("New root input", "new-input", undefined, "primary");
+  const create = button("New root case", "new-input", undefined, "primary");
   const children = new Map();
-  for (const prompt of state.inputs) {
+  for (const prompt of state.cases) {
     const parent = prompt.parent_id ?? null;
     if (!children.has(parent)) children.set(parent, []);
     children.get(parent).push(prompt);
@@ -438,7 +438,7 @@ function promptList() {
     if (!nodes) return "";
     return `<ul class="prompt-tree" role="list">${nodes.map(prompt => `<li class="prompt-branch">
       <article class="card prompt-node">
-        <div class="prompt-version small muted">${parent === null ? "Original" : "Revision"} Input #${escape(prompt.id)} · CLI ${escape(prompt.cli_version)}</div>
+        <div class="prompt-version small muted">${parent === null ? "Original" : "Revision"} Case #${escape(prompt.id)} · ${escape(prompt.codebase)} @ ${escape(prompt.repo_ref.slice(0, 8))} · CLI ${escape(prompt.cli_version)}</div>
         <h2><button type="button" class="prompt-title" data-action="view-prompt" data-id="${escape(prompt.id)}"
           aria-label="View ${escape(revisionLabel(prompt))}">${escape(prompt.name)} v${prompt.revision}</button></h2>
         <p class="prompt-preview muted">${escape(prompt.revision_comment || prompt.explanation || prompt.text)}</p>
@@ -453,9 +453,9 @@ function promptList() {
     </li>`).join("")}</ul>`;
   }
   const graph = branches(null);
-  return heading("Inputs", "Each Input pins a prompt revision and CLI version. Use the arrow to branch from an Input.", create) +
-    (graph ? `<section class="prompt-graph" aria-label="Input graph" tabindex="0">${graph}</section>`
-      : empty("No Inputs yet", "Choose a prompt and CLI version to create the first Input."));
+  return heading("Cases", "Each Case pins a prompt revision, CLI version, and codebase commit. Use the arrow to branch from a Case.", create) +
+    (graph ? `<section class="prompt-graph" aria-label="Case graph" tabindex="0">${graph}</section>`
+      : empty("No Cases yet", "Choose a prompt, CLI version, and codebase to create the first Case."));
 }
 
 function repoLink(codebase, tail = "") {
@@ -723,7 +723,7 @@ function runDetail(run) {
   const result = run.result || {};
   const canEvaluate = Boolean(evidence.gauge_run_id || evidence.transcript || evidence.diff)
     && !activeStatuses.has(run.status);
-  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}` : run.prompt_name,
+  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.case_id ? `Case #${run.case_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}` : run.prompt_name,
     canEvaluate ? button(run.result ? "Re-evaluate" : "Evaluate run", "evaluate", run.id, "primary") : "")}
     <div class="card">
       <div class="detail-meta">${pill(run.status)}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
@@ -757,7 +757,7 @@ function render() {
   }
   if (!state.loaded) return;
   let markup;
-  if (page === "inputs") markup = promptList();
+  if (page === "cases") markup = promptList();
   else if (page === "progress") markup = progressPage();
   else if (page === "codebases") markup = catalog();
   else if (page === "runs") markup = id
@@ -795,9 +795,10 @@ async function refresh() {
   const { page, id } = route();
   const detailPath = page === "runs" && id && /^[a-zA-Z0-9_-]+$/.test(id) ? `/api/runs/${id}` : null;
   try {
-    const [catalogData, inputs, prompts, runs, detail] = await Promise.all([
+    const [catalogData, cliVersions, cases, prompts, runs, detail] = await Promise.all([
       state.loaded ? state.catalog : api("/api/catalog"),
-      api("/api/inputs"),
+      api("/api/cli-versions"),
+      api("/api/cases"),
       api("/api/prompts"),
       api(page === "progress" ? "/api/progress" : "/api/runs"),
       detailPath ? api(detailPath) : null,
@@ -812,7 +813,7 @@ async function refresh() {
         }
       }
     }
-    Object.assign(state, { catalog: catalogData, inputs, prompts, runs, detail, loaded: true });
+    Object.assign(state, { catalog: catalogData, cliVersions, cases, prompts, runs, detail, loaded: true });
     render();
   } catch (error) {
     if (request !== refreshCount) return;
@@ -838,52 +839,49 @@ function showEditor(title, fields, submitLabel, action) {
   $("#editor").showModal();
 }
 
-function inputPicker() {
-  const versions = [...new Set(["0.1.1", ...state.inputs.map(i => i.cli_version)])];
+function inputPicker(codebaseName) {
+  const versions = state.cliVersions;
   const carousel = (label, name, options, selected) => `<label>${label}</label><div class="input-carousel">
     <button type="button" data-action="cycle" data-id="-1" aria-label="Previous ${label}">‹</button>
     <select aria-label="${label}" name="${name}">${selectOptions(options, selected)}</select>
     <button type="button" data-action="cycle" data-id="1" aria-label="Next ${label}">›</button></div>`;
-  return `<div class="input-picker">${carousel("Prompt revision", "prompt_id", state.prompts.map(p => [p.id, revisionLabel(p)]), undefined)}
-    ${carousel("CLI version", "version_choice", [...versions.map(v => [v,v]), ["", "Enter another version"]], versions[0])}
-    <label class="custom-version" hidden>Exact CLI version<input name="cli_version" placeholder="0.1.2"></label></div>`;
+  return `<div class="input-picker">${carousel("Prompt revision", "prompt_id", state.prompts.map(p => [p.id, revisionLabel(p)]))}
+    ${carousel("Codebase", "codebase", state.catalog.map(b => [b.name, b.name]), codebaseName)}
+    ${carousel("CLI version", "version_choice", versions.map(v => [v,v]), versions[0])}
+    </div>`;
 }
 
-function editInput(id) {
-  const parent = state.inputs.find(i => String(i.id) === id);
+function editCase(id, codebaseName) {
+  const parent = state.cases.find(i => String(i.id) === id);
   if (parent) {
-    editInputRevision(parent);
+    editCaseRevision(parent);
     return;
   }
-  showEditor("New root input", inputPicker(), "Save input", async fields => {
-    await api("/api/inputs", {prompt_id: Number(fields.prompt_id), cli_version: fields.version_choice || fields.cli_version});
-    location.hash = "#inputs";
+  showEditor("New root case", inputPicker(codebaseName), "Save case", async fields => {
+    await api("/api/cases", {prompt_id: Number(fields.prompt_id), codebase: fields.codebase, cli_version: fields.version_choice});
+    location.hash = "#cases";
   });
 }
 
-document.addEventListener("change", event => {
-  if (event.target.name === "version_choice")
-    event.target.closest(".input-picker").querySelector(".custom-version").hidden = Boolean(event.target.value);
-});
-
-function editInputRevision(parent) {
-  const versions = [...new Set([parent.cli_version, "0.1.1", ...state.inputs.map(input => input.cli_version)])];
-  showEditor(`Create revision of Input #${parent.id}`, `
+function editCaseRevision(parent) {
+  const versions = [...new Set([parent.cli_version, ...state.cliVersions])];
+  showEditor(`Create revision of Case #${parent.id}`, `
     <label>Prompt<textarea name="prompt_text" required maxlength="30000" rows="11" aria-describedby="prompt-variables" autofocus>${escape(parent.text)}</textarea></label>
     <p class="muted small" id="prompt-variables">Use <code>{{advertiser}}</code> and <code>{{platform}}</code> for values supplied at run time.</p>
-    <label>CLI version<input name="cli_version" list="revision-cli-versions" value="${escape(parent.cli_version)}" required><datalist id="revision-cli-versions">${selectOptions(versions.map(version => [version, version]))}</datalist></label>
+    <label>Codebase<select required name="codebase">${selectOptions(state.catalog.map(b => [b.name,b.name]), parent.codebase)}</select></label>
+    <label>CLI version<select name="cli_version" required>${selectOptions(versions.map(version => [version, version]), parent.cli_version)}</select></label>
     <label>Revision comment<textarea name="revision_comment" maxlength="4000" required rows="3" placeholder="Describe what changed"></textarea></label>
   `, "Create revision", async fields => {
-    if (fields.prompt_text.trim() === parent.text.trim() && fields.cli_version.trim() === parent.cli_version) {
-      throw new Error("Change the prompt or CLI version to create a revision.");
+    if (fields.prompt_text.trim() === parent.text.trim() && fields.cli_version === parent.cli_version && fields.codebase === parent.codebase && state.catalog.find(b => b.name === fields.codebase)?.repoRef === parent.repo_ref) {
+      throw new Error("Change the prompt, CLI version, or codebase to create a revision.");
     }
-    await api("/api/inputs", {...fields, parent_id: parent.id});
-    location.hash = "#inputs";
+    await api("/api/cases", {...fields, parent_id: parent.id});
+    location.hash = "#cases";
   });
 }
 
 function viewPrompt(id) {
-  const prompt = state.inputs.find((item) => String(item.id) === id);
+  const prompt = state.cases.find((item) => String(item.id) === id);
   if (!prompt) return;
   const comment = prompt.revision_comment || prompt.explanation;
   $("#prompt-details-title").textContent = revisionLabel(prompt);
@@ -906,36 +904,25 @@ const codexModels = [
 
 function startRun(promptId, codebaseName) {
   if (!state.loaded) return;
-  if (!state.inputs.length) {
-    editInput();
+  const cases = state.cases.filter(item => !codebaseName || item.codebase === codebaseName);
+  if (!cases.length) {
+    editCase(undefined, codebaseName);
     return;
   }
-  const categories = [...new Set(state.catalog.map(base => base.businessCategory).filter(Boolean))].sort();
   const accepted = new Set();
   showEditor("New test run", `
-    <label>Input<select name="input_id" required autofocus>${selectOptions(state.inputs.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
-    <fieldset class="run-picker"><legend>Codebases</legend>
-      <label>Search codebases<input type="search" id="run-search"></label>
-      <label>Business category<select id="run-category">${selectOptions([["", "All categories"], ...categories.map(c => [c, c])])}</select></label>
-      <div><button type="button" id="run-select">Select all matches</button>
-      <button type="button" id="run-clear">Clear selection</button></div>
-      <div class="choices">
-      ${state.catalog.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
-        ${base.name === codebaseName || !codebaseName && index === 0 ? "checked" : ""}> ${escape(base.name)}</label>`).join("")}
-    </div><span id="run-matches"></span></fieldset>
+    <label>Case<select name="case_id" required autofocus>${selectOptions(cases.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
     <fieldset class="run-picker"><legend>Models</legend>
       <div><button type="button" id="models-all">Select all models</button>
       <button type="button" id="models-clear">Clear selection</button></div>
       <div class="choices">${codexModels.map(([id, label]) =>
         `<label><input name="model" type="checkbox" value="${escape(id)}"> ${escape(label)}</label>`).join("")}</div>
     </fieldset>
-    <label>Simulations per codebase and model<input name="sample_size" id="run-samples" type="number" min="1" max="100" required value="1"></label>
+    <label>Simulations per model<input name="sample_size" id="run-samples" type="number" min="1" max="100" required value="1"></label>
     <output id="run-total" aria-live="polite"></output>
     <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
     <input name="agent" type="hidden" value="CODEX_CLI">
   `, "Start test run", async (fields) => {
-    const selected = [...$("#editor-fields").querySelectorAll('[name="codebase"]:checked:not(:disabled)')];
-    if (!selected.length) throw new Error("Select at least one codebase.");
     if (!models.some(model => model.checked)) throw new Error("Select at least one model.");
     const requests = pendingRequests(fields);
     if (!requests.length) throw new Error("All selected combinations are already queued.");
@@ -948,7 +935,7 @@ function startRun(promptId, codebaseName) {
         queued.push(...result.value.run_ids);
         accepted.add(JSON.stringify(request));
       } else {
-        failures.push(`${request.codebase} / ${request.model}: ${result.reason.message}`);
+        failures.push(`Case #${request.case_id} / ${request.model}: ${result.reason.message}`);
       }
     });
     if (failures.length) {
@@ -962,31 +949,17 @@ function startRun(promptId, codebaseName) {
     location.hash = queued.length === 1 ? `#runs/${encodeURIComponent(queued[0])}` : "#runs";
     notice(queued.length === 1 ? "Test run queued." : `${queued.length} test runs queued.`);
   });
-  const choices = [...$("#editor-fields").querySelectorAll('[name="codebase"]')];
   const models = [...$("#editor-fields").querySelectorAll('[name="model"]')];
   function pendingRequests(fields) {
-    return choices.filter(choice => choice.checked).flatMap(choice =>
-      models.filter(model => model.checked).map(model => ({
-        input_id: Number(fields.input_id), advertiser: fields.advertiser, agent: fields.agent,
-        codebase: choice.value, model: model.value, sample_size: Number(fields.sample_size),
-      }))).filter(request => !accepted.has(JSON.stringify(request)));
+    return models.filter(model => model.checked).map(model => ({
+        case_id: Number(fields.case_id), advertiser: fields.advertiser, agent: fields.agent,
+        model: model.value, sample_size: Number(fields.sample_size),
+      })).filter(request => !accepted.has(JSON.stringify(request)));
   }
   function updatePicker() {
-    const query = $("#run-search").value.trim().toLowerCase();
-    const category = $("#run-category").value;
-    let matches = 0;
-    choices.forEach((choice, index) => {
-      const base = state.catalog[index];
-      const visible = (!category || base.businessCategory === category) &&
-        [base.name, base.framework, base.platform, base.businessCategory].some(value => value?.toLowerCase().includes(query));
-      choice.parentElement.hidden = !visible;
-      if (visible) matches++;
-    });
-    const count = choices.filter(choice => choice.checked).length;
-    $("#run-matches").textContent = matches ? `${matches} matching codebases` : "No matching codebases";
     const fields = Object.fromEntries(new FormData($("#editor-form")));
     const total = pendingRequests(fields).length * Number(fields.sample_size);
-    $("#run-total").textContent = `${count} codebases · ${models.filter(model => model.checked).length} models · ${total} simulations`;
+    $("#run-total").textContent = `${models.filter(model => model.checked).length} models · ${total} simulations`;
   }
   $("#editor-fields").oninput = updatePicker;
   for (const [id, checked] of [["models-all", true], ["models-clear", false]]) {
@@ -995,14 +968,7 @@ function startRun(promptId, codebaseName) {
       updatePicker();
     };
   }
-  $("#run-select").onclick = () => {
-    choices.filter(choice => !choice.parentElement.hidden && !choice.disabled).forEach(choice => { choice.checked = true; });
-    updatePicker();
-  };
-  $("#run-clear").onclick = () => {
-    choices.forEach(choice => { choice.checked = false; });
-    updatePicker();
-  };
+
   updatePicker();
 }
 
@@ -1062,7 +1028,7 @@ document.addEventListener("click", (event) => {
     select.selectedIndex = (select.selectedIndex + Number(id) + select.length) % select.length;
     select.dispatchEvent(new Event("change", {bubbles:true}));
   }
-  if (action === "new-input") editInput(id);
+  if (action === "new-input") editCase(id);
   if (action === "new-run") startRun();
   if (action === "run-prompt") startRun(id);
   if (action === "view-prompt") viewPrompt(id);
