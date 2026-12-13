@@ -16,15 +16,9 @@ codex login
 python3 -m gravity_eval
 ```
 
-Open [the local app](http://127.0.0.1:8765). Create a Case to pin a prompt revision, an exact Gravity CLI version, and a codebase commit. Branch from a Case to compare a change to any of the three. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose a Case and one or more Codex models. Use Evaluate after Gauge records the session. This release uses the Codex harness with provider-side web search disabled.
+Open [the local app](http://127.0.0.1:8765). Use Inputs to pair a prompt revision with an exact Gravity CLI version. Create a child Input to test a different prompt or CLI. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose an Input, one or more codebases, and a Codex model. Use Evaluate after Gauge records the session. This release uses the Codex harness with provider-side web search disabled.
 
 The run records the rendered prompt, codebase commit, and requirements at launch. The run directory under `.gravity/runs/` retains the Gauge artifacts, including the patch from the pinned base commit. SQLite holds the result and evidence for comparison. Editing a prompt starts a new revision in the prompt scorecard.
-
-## CLI snapshots
-
-Each directory under `cli-snapshots/` contains the published npm tarball and its SHA-512 integrity value. Inspect a release with `tar -tf cli-snapshots/0.1.1/tracking.tgz` or read a file with `tar -xzOf cli-snapshots/0.1.1/tracking.tgz package/package.json`.
-
-Archive another release with `python -m gravity_eval.snapshots VERSION` and commit the resulting directory. The Cases page lists archived releases. Each run mounts only its selected package as a Gauge files input, verifies its bytes before launch, and records its integrity in the run evidence. Rebuild the gateway image after upgrading for the npm package download restriction.
 
 ## What the evaluation measures
 

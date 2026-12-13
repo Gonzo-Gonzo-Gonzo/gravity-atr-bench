@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 
-from .snapshots import snapshot
 from .isolation import gateway_image_id
 
 
@@ -18,17 +17,12 @@ RUNTIME_IMAGE = "gravity-eval-runtime:1"
 GATEWAY_ACTIONS = ("conversion", "fixture", "blocked", "body-denied")
 
 
-def prepare_workspace(workspace, prompt, codebase, agent, model, fixture, cli_version=None):
+def prepare_workspace(workspace, prompt, codebase, agent, model, fixture):
     workspace.mkdir(parents=True, exist_ok=False)
     config = {
         "version": 2,
         "inputs": {"gravity": {"type": "web-fixture", "path": "gravity-fixture.json"}},
     }
-    if cli_version:
-        data, integrity = snapshot(cli_version)
-        (workspace / "tracking.tgz").write_bytes(data)
-        (workspace / "cli-integrity.txt").write_text(integrity + "\n")
-        config["inputs"]["cli"] = {"type": "files", "paths": ["tracking.tgz"]}
     if "repoPath" in codebase:
         path = Path(codebase["repoPath"])
         if not re.fullmatch(r"codebase-source/[A-Za-z0-9_-]+\.bundle", path.as_posix()):
@@ -137,7 +131,7 @@ def read_evidence(workspace, summary):
     }
 
 
-def simulate(run_id, prompt, codebase, agent, model, fixture, cli_version=None):
+def simulate(run_id, prompt, codebase, agent, model, fixture):
     """Use a fresh persistent Gauge workspace for the given application run."""
     if not hasattr(os, "getuid"):
         raise RuntimeError("Gauge local runs need a Unix host. On Windows, start the app inside WSL.")
@@ -152,7 +146,7 @@ def simulate(run_id, prompt, codebase, agent, model, fixture, cli_version=None):
     gateway = gateway_image_id()
     runtime = runtime_image_id()
     workspace = RUNS / str(run_id)
-    prepare_workspace(workspace, prompt, codebase, agent, model, fixture, cli_version)
+    prepare_workspace(workspace, prompt, codebase, agent, model, fixture)
     command = [
         "node", str(GAUGE_CLI), "run", "--local", "--apply", "case.json",
         "--gateway-image", gateway, "--runtime-image", runtime, "--yes", "-o", "json",
@@ -172,7 +166,4 @@ def simulate(run_id, prompt, codebase, agent, model, fixture, cli_version=None):
         detail = result.stderr.strip().splitlines()[-4:]
         raise RuntimeError("Gauge did not complete a single local session. " + " ".join(detail)) from exc
     # Gauge can return an error status for a failed agent session with useful evidence.
-    evidence = read_evidence(workspace, summary)
-    if cli_version:
-        evidence["cli_snapshot"] = {"version": cli_version, "integrity": (workspace / "cli-integrity.txt").read_text().strip()}
-    return evidence
+    return read_evidence(workspace, summary)

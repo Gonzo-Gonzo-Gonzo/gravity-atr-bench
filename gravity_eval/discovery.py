@@ -3,7 +3,7 @@
 import json
 import re
 
-SETUP = re.compile(r"(?:@gravity-ai/tracking(?:@\S+)?|/tmp/gravity-tracking-[\w.+-]+\.tgz)\s+setup\b[^;&|]*--discover-events\b")
+SETUP = re.compile(r"@gravity-ai/tracking(?:@\S+)?\s+setup\b[^;&|]*--discover-events\b")
 PRINTED = re.compile(r"^(?:PLAN(?:_PATH)?=)?(/[^\s]+\.json)\s*$", re.M)
 REDIRECT = re.compile(r""">\s*["']?(/[^\s"';&|]+\.json)""")
 POINTER = re.compile(r""">\s*["']?(/[^\s"';&|]+)\s*[;\n]""")

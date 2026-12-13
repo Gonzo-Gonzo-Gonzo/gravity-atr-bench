@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from mitmproxy import http
 
@@ -135,11 +135,6 @@ class GravityPolicy:
         except (ValueError, UnicodeError):
             respond(flow, 403, b'{"error":"invalid target"}', "blocked")
             return
-        if parsed.hostname in {"registry.npmjs.org", "registry.yarnpkg.com"}:
-            package_path = unquote(parsed.path).lower().rstrip("/")
-            if package_path == "/@gravity-ai/tracking" or package_path.startswith("/@gravity-ai/tracking/"):
-                respond(flow, 403, b'{"error":"Use the CLI snapshot supplied with this run"}', "blocked")
-                return
         if parsed.scheme == "https" and parsed.hostname in UPSTREAMS and parsed.hostname == flow.client_conn.sni:
             return
         length = flow.request.headers.get("content-length", "0")
