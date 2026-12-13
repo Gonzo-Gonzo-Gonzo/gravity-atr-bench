@@ -109,6 +109,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.dispatch()
 
+    def do_DELETE(self):
+        self.dispatch()
+
     def dispatch(self):
         host = self.headers.get("Host")
         allowed = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
@@ -130,6 +133,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(app.store.runs())
                 if match := re.fullmatch(r"/api/runs/(\d+)", path):
                     return self.respond(app.store.run(identifier(int(match[1]))))
+            elif self.command == "DELETE":
+                if match := re.fullmatch(r"/api/runs/(\d+)", path):
+                    run_id = identifier(int(match[1]))
+                    app.store.delete_run(run_id)
+                    return self.respond({"deleted": run_id})
             else:
                 data = self.read_json()
                 if path == "/api/prompts":

@@ -41,9 +41,9 @@ function route() {
   return { page: Object.hasOwn(pages, page) ? page : "overview", id };
 }
 
-async function api(path, body) {
-  const response = await fetch(path, body === undefined ? {} : {
-    method: "POST",
+async function api(path, body, method = body === undefined ? "GET" : "POST") {
+  const response = await fetch(path, body === undefined ? { method } : {
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -75,12 +75,48 @@ const empty = (title, description, action = "") => `<div class="empty">
 const button = (label, action, id, className = "quiet") => `<button type="button" class="${className}" data-action="${action}"
   ${id === undefined ? "" : `data-id="${escape(id)}"`}>${escape(label)}</button>`;
 
+let confirmingRun = null;
+let deletingRun = null;
+
+function deleteButton(run) {
+  if (activeStatuses.has(run.status)) return "";
+  const id = String(run.id);
+  if (deletingRun === id) return '<span role="status">Deleting…</span>';
+  if (deletingRun !== null) return "";
+  if (confirmingRun !== id) return button("Delete", "delete-run", id, "quiet error");
+  return `<span class="delete-actions">
+    ${button("Confirm delete", "confirm-delete", id, "quiet error")}
+    ${button("Cancel delete", "cancel-delete", id)}
+  </span>`;
+}
+
+async function deleteRun(id) {
+  if (confirmingRun !== id || deletingRun !== null) return;
+  confirmingRun = null;
+  deletingRun = id;
+  render();
+  try {
+    await api(`/api/runs/${encodeURIComponent(id)}`, undefined, "DELETE");
+    if (route().page === "runs" && route().id === id) location.hash = "#runs";
+    notice(`Test run #${id} deleted.`);
+    await refresh();
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    deletingRun = null;
+    render();
+  }
+}
+
+const runFolder = (run) => `.gravity/runs/${run.id}`;
+
 function runTable(runs) {
   if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
   return `<div class="table-wrap"><table><thead><tr>
-    <th scope="col">Codebase</th><th scope="col">Prompt</th><th scope="col">Model</th>
-    <th scope="col">Status</th><th scope="col">Installed</th><th scope="col">Correct</th><th scope="col">Started</th>
+    <th scope="col">Folder</th><th scope="col">Codebase</th><th scope="col">Prompt</th><th scope="col">Model</th>
+    <th scope="col">Status</th><th scope="col">Installed</th><th scope="col">Correct</th><th scope="col">Started</th><th scope="col">Actions</th>
     </tr></thead><tbody>${runs.map((run) => `<tr>
+      <td><code title="${escape(runFolder(run))}">${escape(run.id)}</code></td>
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
       <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)}</span>` : ""}</td>
       <td>${escape(run.model)}</td>
@@ -88,6 +124,7 @@ function runTable(runs) {
       <td class="scored">${run.expected_count != null ? `${run.installed_count}/${run.expected_count}` : score(run.installation_score)}</td>
       <td class="scored">${run.expected_count != null ? `${run.correct_count}/${run.expected_count}` : "—"}</td>
       <td class="muted small">${escape(date(run.created_at))}</td>
+      <td>${deleteButton(run)}</td>
     </tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -235,6 +272,8 @@ function runDetail(run) {
     <div class="card">
       <div class="detail-meta">${pill(run.status)}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
         <time class="muted small">${escape(date(run.created_at))}</time>
+        <span class="small">Folder <code>${escape(runFolder(run))}</code></span>
+        ${deleteButton(run)}
         ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
       </div>
       <div class="scores">
@@ -425,6 +464,13 @@ document.addEventListener("click", (event) => {
   if (action === "run-codebase") startRun(undefined, id);
   if (action === "new-prompt" || action === "edit-prompt") editPrompt(id);
   if (action === "close-dialog") $("#editor").close();
+  if (action === "delete-run" || action === "cancel-delete") {
+    confirmingRun = action === "delete-run" ? id : null;
+    render();
+    const next = confirmingRun ? "cancel-delete" : "delete-run";
+    document.querySelector(`[data-action="${next}"][data-id="${id}"]`)?.focus({ preventScroll: true });
+  }
+  if (action === "confirm-delete") deleteRun(id);
   if (action === "evaluate") {
     showEditor("Evaluate test run", `
       <label>Judge model<select name="model">
@@ -438,6 +484,7 @@ document.addEventListener("click", (event) => {
 });
 
 window.addEventListener("hashchange", () => {
+  confirmingRun = null;
   render();
   refresh();
 });

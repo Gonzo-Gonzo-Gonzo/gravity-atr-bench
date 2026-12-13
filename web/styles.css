@@ -62,6 +62,7 @@ main { min-width: 0; }
 .primary { color: #fff; background: var(--accent); }
 .primary:hover { background: var(--accent-hover); }
 .quiet { color: var(--ink); border-color: var(--line); background: var(--surface); }
+.delete-actions { display: inline-flex; gap: 8px; white-space: nowrap; }
 .quiet:hover { background: var(--soft); }
 button:disabled { cursor: wait; opacity: .65; }
 

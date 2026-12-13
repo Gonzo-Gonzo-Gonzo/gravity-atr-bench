@@ -86,6 +86,28 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(result["event_counts"], {"expected":5, "installed":1, "correct":0})
         self.assertEqual(result["unexpected_events"][0]["event"], "Contact")
 
+    def test_delete_run_removes_files_and_score_without_reusing_id(self):
+        prompt = self.store.prompts()[0]
+        args = (prompt["id"], self.app.catalog[0], "CODEX_CLI", "test", "test")
+        other = self.store.create_run(*args)
+        run_id = self.store.create_run(*args)
+        folder = self.store.path.parent / "runs" / str(run_id)
+        folder.mkdir(parents=True)
+        (folder / "trace.json").write_text("[]")
+        with self.assertRaises(ValueError):
+            self.store.delete_run(run_id)
+        self.assertTrue(folder.exists())
+        self.store.save_evidence(run_id, evidence(None))
+        self.store.save_evaluation(run_id, self.annotate(self.store.run(run_id), "test"))
+        self.assertEqual(self.store.prompts()[0]["overall_score"], 100)
+        self.store.delete_run(run_id)
+        self.assertFalse(folder.exists())
+        self.assertIsNone(self.store.prompts()[0]["overall_score"])
+        self.assertEqual([row["id"] for row in self.store.runs()], [other])
+        with self.assertRaises(LookupError):
+            self.store.delete_run(run_id)
+        self.assertGreater(Store(self.store.path).create_run(*args), run_id)
+
     def test_catalog_contains_only_expected_events_and_optional_hints(self):
         for codebase in self.app.catalog:
             names = [entry["event"] for entry in codebase["eventRequirements"]]

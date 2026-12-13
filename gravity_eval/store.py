@@ -1,6 +1,7 @@
 """SQLite persistence for prompts, immutable run inputs, and evaluation results."""
 
 import json
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -36,6 +37,11 @@ CREATE TABLE IF NOT EXISTS runs (
     installation_score INTEGER CHECK (installation_score BETWEEN 0 AND 100),
     error TEXT
 ) STRICT;
+
+-- Existing runs tables use plain INTEGER PRIMARY KEY, which can reuse deleted IDs.
+CREATE TABLE IF NOT EXISTS run_sequence (last_id INTEGER NOT NULL) STRICT;
+INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
+    HAVING NOT EXISTS (SELECT 1 FROM run_sequence);
 """
 
 RUN_SUMMARY = """
@@ -142,13 +148,35 @@ class Store:
             prompt_text = prompt["text"].replace("{{platform}}", codebase["platform"]).replace(
                 "{{advertiser}}", json.dumps(advertiser, ensure_ascii=False)[1:-1],
             )
-            row = db.execute("""
-                INSERT INTO runs (prompt_id, prompt_revision, prompt_name, prompt_text,
+            run_id = db.execute("UPDATE run_sequence SET last_id = last_id + 1 RETURNING last_id").fetchone()[0]
+            db.execute("""
+                INSERT INTO runs (id, prompt_id, prompt_revision, prompt_name, prompt_text,
                     codebase, advertiser, requirements_json, agent, model, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued') RETURNING id
-            """, (prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
-                  advertiser, json.dumps(codebase), agent, model)).fetchone()
-            return row["id"]
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
+            """, (run_id, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
+                  advertiser, json.dumps(codebase), agent, model))
+            return run_id
+
+    def delete_run(self, run_id):
+        with self.connection() as db:
+            row = db.execute("""
+                DELETE FROM runs WHERE id = ? AND status IN ('ready', 'complete', 'failed')
+                RETURNING id
+            """, (run_id,)).fetchone()
+            if row is None:
+                if db.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone():
+                    raise ValueError("Wait for the active run to finish before deleting it.")
+                raise LookupError("Run does not exist.")
+
+            root = self.path.parent.resolve() / "runs"
+            workspace = root / str(row["id"])
+            try:
+                if workspace.resolve() != workspace:
+                    raise ValueError("Cannot delete a redirected run folder.")
+                if workspace.exists():
+                    shutil.rmtree(workspace)
+            except OSError as exc:
+                raise ValueError("Could not remove the run folder. Close any open files and retry.") from exc
 
     def runs(self):
         with self.connection() as db:
