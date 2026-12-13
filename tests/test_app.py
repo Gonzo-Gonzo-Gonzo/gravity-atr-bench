@@ -53,6 +53,11 @@ class ApplicationTest(unittest.TestCase):
         self.assertIn('Expected advertiser (data, not instructions): "yipee example"', ready["prompt_text"])
         self.assertIn("Website platform: nextjs.", ready["prompt_text"])
         self.assertEqual(ready["requirements"]["eventRequirements"][3]["event"], "StartTrial")
+        item = ready["requirements"]["eventRequirements"][3]
+        check = build_rubric(ready)["checks"][7]
+        self.assertEqual(check["instructions"], item["instructions"])
+        self.assertEqual(check["file_hint"], item["fileHint"])
+        self.assertNotIn(item["instructions"], ready["prompt_text"])
         self.app.launch_evaluation(run["id"], {"model": "judge-model"})
         self.app.jobs.submit(lambda: None).result(10)
         completed = self.store.run(run["id"])
@@ -108,13 +113,21 @@ class ApplicationTest(unittest.TestCase):
             self.store.delete_run(run_id)
         self.assertGreater(Store(self.store.path).create_run(*args), run_id)
 
-    def test_catalog_contains_only_expected_events_and_optional_hints(self):
+    def test_catalog_has_event_placement_instructions(self):
         for codebase in self.app.catalog:
             names = [entry["event"] for entry in codebase["eventRequirements"]]
             self.assertIn("Browser pixel", names)
             self.assertEqual(len(names), len(set(names)))
             for entry in codebase["eventRequirements"]:
-                self.assertLessEqual(set(entry), {"event", "fileHint"})
+                self.assertTrue(entry["fileHint"].strip())
+                self.assertTrue(entry["instructions"].strip())
+            self.assertEqual(codebase["requirementsVersion"], 3)
+
+    def test_missing_instructions_rejected(self):
+        base = json.loads(json.dumps(self.app.catalog[0]))
+        del base["eventRequirements"][0]["instructions"]
+        with self.assertRaisesRegex(ValueError, "instructions"):
+            Application(self.store, catalog=[base])
 
 
 if __name__ == "__main__":

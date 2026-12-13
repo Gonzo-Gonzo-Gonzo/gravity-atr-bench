@@ -163,6 +163,50 @@ function performance(title, field, runs) {
   </section>`;
 }
 
+let discoveryGroup = "event";
+
+function discoveryOverview(runs) {
+  const groups = new Map();
+  let measured = 0, missing = 0, total = 0, suggested = 0;
+  for (const run of runs) {
+    const data = run.discovery;
+    if (!data?.expected.length || !Array.isArray(data.suggested)) {
+      if (["ready", "complete", "failed", "evaluating"].includes(run.status)) missing++;
+      continue;
+    }
+    measured++;
+    const found = new Set(data.suggested);
+    for (const event of data.expected) {
+      const key = discoveryGroup === "event" ? event : run[discoveryGroup];
+      const row = groups.get(key) || { name: key, total: 0, suggested: 0 };
+      row.total++;
+      total++;
+      if (found.has(event)) {
+        row.suggested++;
+        suggested++;
+      }
+      groups.set(key, row);
+    }
+  }
+  const rows = [...groups.values()].sort((a, b) =>
+    a.suggested / a.total - b.suggested / b.total || a.name.localeCompare(b.name));
+  return `<section class="card coverage">
+    <div class="section-heading"><h2>Gravity CLI discovery</h2>
+      <label class="filter">Group by <select id="discovery-group">
+        ${selectOptions([["event", "Event"], ["codebase", "Codebase"], ["model", "Model"]], discoveryGroup)}
+      </select></label></div>
+    ${total ? `<p><strong>${score(100 * suggested / total)}</strong> ${suggested} of ${total} expected events suggested across ${measured} ${measured === 1 ? "run" : "runs"}</p>
+    <div class="coverage-rows">${rows.map(row => {
+      const percent = 100 * row.suggested / row.total;
+      return `<div><span>${escape(row.name)}</span>
+        <meter min="0" max="100" value="${percent}" aria-label="${escape(row.name)} CLI suggestion rate"></meter>
+        <span>${row.suggested} / ${row.total}</span><b>${score(percent)}</b></div>`;
+    }).join("")}</div>` : "<p>No captured discovery plans with benchmark events in this selection.</p>"}
+    <p class="muted small">Counts each expected conversion event once per run if any scan located it, at any confidence. Excludes the browser pixel.
+    ${missing ? `${missing} ${missing === 1 ? "run excluded" : "runs excluded"} without a usable plan or benchmark.` : ""}</p>
+  </section>`;
+}
+
 function overview() {
   const lineages = new Map();
   for (const run of state.runs) {
@@ -175,6 +219,7 @@ function overview() {
     : state.runs;
   return heading("Evaluation overview", "Compare how reliably prompts install tracking across codebases and models.") + `
     ${filter}
+    ${discoveryOverview(runs)}
     <div class="overview-grid">${performance("Scores by codebase", "codebase", runs)}${performance("Scores by model", "model", runs)}</div>
     <section><div class="section-heading"><h2>Recent test runs</h2><a href="#runs" class="small">All test runs</a></div>
     ${runTable(runs.slice(0, 8))}</section>`;
@@ -215,9 +260,9 @@ function catalog() {
           ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}</div>
           ${button("Run test", "run-codebase", base.name)}</div>
         <h3>Expected events</h3>
-        <ul class="summary-list">${base.eventRequirements.map(({event, fileHint}) => {
+        <ul class="summary-list">${base.eventRequirements.map(({event, fileHint, instructions}) => {
           const file = fileHint && repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${fileHint.split("/").map(encodeURIComponent).join("/")}`);
-          return `<li><strong>${escape(event)}</strong>${file ? `<div class="small"><a href="${file}">${escape(fileHint)}</a></div>` : ""}</li>`;
+          return `<li><strong>${escape(event)}</strong>${file ? `<div class="small"><a href="${file}">${escape(fileHint)}</a></div>` : ""}${instructions ? `<div class="small">${escape(instructions)}</div>` : ""}</li>`;
         }).join("")}</ul>
       </article>`;
     }).join("")}</div>`;
@@ -261,6 +306,63 @@ function artifact(title, value) {
     <pre>${escape(typeof value === "string" ? value : JSON.stringify(value, null, 2))}</pre></details>`;
 }
 
+// A setup call may print the plan immediately or leave a path for a later read.
+function parseGravityPlan(output) {
+  if (typeof output !== "string") return null;
+  const start = output.indexOf("{");
+  if (start < 0) return null;
+  try {
+    const plan = JSON.parse(output.slice(start, output.lastIndexOf("}") + 1));
+    if (plan.event_selection === "discover" && Array.isArray(plan.scan?.events)) return plan;
+  } catch {
+    // Truncated output stays available as raw tool evidence.
+  }
+  return null;
+}
+
+function discoveryCard(run, entry, command, output) {
+  const { plan, seq, readSeq } = entry;
+  const source = `Setup #${seq}${readSeq != null ? ` · Plan read #${readSeq}` : ""}`;
+  const evidence = artifact("Setup command", command) + artifact("Plan JSON", plan)
+    + (!plan || readSeq != null ? artifact("Setup output", output) : "");
+  if (!plan) return `<div class="discovery"><p>${escape(source)} · No complete discovery plan captured.</p>${evidence}</div>`;
+
+  const { scan, install, default_events: defaults } = plan;
+  const list = value => Array.isArray(value) ? value : [];
+  const names = new Set([...list(defaults?.website), ...list(defaults?.app)].filter(name => typeof name === "string"));
+  const scanned = new Map(list(scan.events).filter(item => typeof item?.event === "string").map(item => [item.event, item]));
+  const located = [...scanned.values()].filter(item => item.status === "located").length;
+  const absent = [...scanned.values()].filter(item => item.status === "absent").length;
+  const edited = new Set(list(install?.edits).filter(edit => edit?.kind !== "pixel" && typeof edit?.event === "string").map(edit => edit.event));
+  const expected = new Set(run.discovery.expected);
+  const checks = new Map(list(run.result?.checks).filter(check => check.id?.endsWith(".installed")).map(check => [check.event, check.verdict]));
+  const extras = new Set(list(run.result?.unexpected_events).map(item => item.event));
+  const events = new Set([...scanned.keys(), ...names, ...expected, ...edited, ...extras]);
+  events.delete("Browser pixel");
+  const stats = [["Default events", names.size], ["Candidates found", located],
+    ["CLI auto-installs", install?.written === true ? edited.size : "—"], ["Absent", absent]];
+  const meta = [scan.files_scanned != null && `${scan.files_scanned} files scanned`,
+    scan.elapsed_ms != null && `${scan.elapsed_ms} ms`, scan.stack?.framework || plan.framework,
+    scan.truncated && "Partial scan", source].filter(Boolean);
+  return `<div class="discovery">
+    <p class="muted small">${escape(meta.join(" · "))}</p>
+    <div class="discovery-stats">${stats.map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join("")}</div>
+    <div class="table-wrap"><table><thead><tr><th>Event</th><th>Expected</th><th>CLI discovery</th><th>Confidence</th><th>Locations</th><th>Final installation</th></tr></thead>
+    <tbody>${[...events].map(name => {
+      const item = scanned.get(name);
+      const locations = list(item?.locations);
+      const verdict = checks.get(name);
+      const final = verdict ? pill(verdict) : extras.has(name) ? "Installed (extra)" : run.result ? "Not assessed" : "Not evaluated";
+      return `<tr><td>${escape(name)}</td><td>${expected.has(name) ? "Yes" : "No"}</td>
+        <td>${escape(item?.status || "Not scanned")}${install?.written && edited.has(name) ? " · CLI edit" : ""}</td>
+        <td>${escape(item?.confidence ?? "—")}</td>
+        <td>${locations.length ? artifact(String(locations.length), locations) : item ? "0" : "—"}</td>
+        <td>${final}</td></tr>`;
+    }).join("")}</tbody></table></div>
+    <p class="muted small">Conversion events only. CLI auto-installs count event edits reported written by setup. Final installation reflects the full run.</p>
+    ${evidence}</div>`;
+}
+
 function sessionTimeline(run) {
   const { transcript, diff } = run.evidence || {};
   const events = Array.isArray(transcript) ? [...transcript].sort((a, b) => a.seq - b.seq) : [];
@@ -272,12 +374,19 @@ function sessionTimeline(run) {
     if (p.type === "tool_result") results.set(p.tool_id, p);
   }
   const start = Date.parse(events[0]?.observedAt);
+  const callsBySeq = new Map(events.map(event => [event.seq, event.payload]));
+  const discoveries = new Map();
+  for (const attempt of run.discovery?.attempts || []) {
+    const source = callsBySeq.get(attempt.readSeq ?? attempt.seq);
+    const plan = attempt.captured ? parseGravityPlan(results.get(source?.tool_id)?.output) : null;
+    discoveries.set(callsBySeq.get(attempt.seq), { ...attempt, plan });
+  }
   const entries = [];
   function add(kind, label, title, body, event, status = "") {
     const seconds = Math.floor((Date.parse(event?.observedAt) - start) / 1000);
     const time = seconds >= 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "";
     entries.push({ kind, html: `<li data-kind="${kind}">
-      <details><summary>
+      <details${kind === "discovery" ? " open" : ""}><summary>
         <time title="${escape(event?.observedAt)}">${time}</time>
         <span class="step-label">${label}</span>
         <span class="step-title">${escape(title)}</span>
@@ -295,7 +404,10 @@ function sessionTimeline(run) {
       const result = results.get(p.tool_id);
       const output = result ? block(result.output || "No output") : "";
       const status = result?.is_error || p.input?.status === "failed" ? "Failed" : "";
-      if (p.tool_kind === "file_edit" || p.name === "file_change") {
+      if (discoveries.has(p)) {
+        add("discovery", "Gravity CLI", "Event discovery",
+          discoveryCard(run, discoveries.get(p), p.input.command, result?.output), event, status);
+      } else if (p.tool_kind === "file_edit" || p.name === "file_change") {
         const files = (p.input?.changes || []).map(file =>
           `${file.kind} · ${String(file.path).replace(/^\/gauge\/session\/workspace\//, "")}`);
         add("change", "File edit", files.join(", ") || p.name, block(p.input) + output, event, status);
@@ -318,7 +430,7 @@ function sessionTimeline(run) {
     }).join("\n");
     add("change", "Final diff", `Session total · +${added} −${removed} lines`, `<pre>${patch}</pre>`);
   }
-  const filters = [["all", "All"], ["message", "Messages"], ["tool", "Tools"], ["change", "Changes"]];
+  const filters = [["all", "All"], ["message", "Messages"], ["tool", "Tools"], ["discovery", "Discovery"], ["change", "Changes"]];
   return `<section class="card spaced timeline">
     <div class="section-heading"><h2>Session timeline</h2>
       <div class="step-filters">${filters.map(([key, label]) => {
@@ -533,6 +645,11 @@ $("#editor-form").addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.id === "discovery-group") {
+    discoveryGroup = event.target.value;
+    render();
+    $("#discovery-group")?.focus({ preventScroll: true });
+  }
   if (event.target.id === "score-filter") {
     state.promptFilter = event.target.value;
     render();

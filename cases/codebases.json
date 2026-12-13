@@ -4,27 +4,32 @@
     "platform": "django",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/django-oscar",
     "repoRef": "7ddb41971a13af82de1956a47faac11cbda78676",
-    "requirementsVersion": 2,
+    "requirementsVersion": 3,
     "eventRequirements": [
       {
         "event": "Browser pixel",
-        "fileHint": "src/oscar/templates/oscar/base.html"
+        "fileHint": "src/oscar/templates/oscar/base.html",
+        "instructions": "Initialize the pixel once in the shared head alongside the analytics block."
       },
       {
         "event": "AddToCart",
-        "fileHint": "src/oscar/apps/basket/views.py"
+        "fileHint": "src/oscar/apps/basket/views.py",
+        "instructions": "Use the basket_addition signal after BasketAddView successfully adds the product. Exclude invalid forms."
       },
       {
         "event": "InitiateCheckout",
-        "fileHint": "src/oscar/apps/checkout/views.py"
+        "fileHint": "src/oscar/apps/checkout/views.py",
+        "instructions": "Listen for start_checkout across guest, signed-in and login paths. Deduplicate repeated entry into the same checkout."
       },
       {
         "event": "Purchase",
-        "fileHint": "src/oscar/apps/checkout/views.py"
+        "fileHint": "src/oscar/apps/checkout/mixins.py",
+        "instructions": "Use post_checkout only with confirmed payment. The default handle_payment does nothing. Order placement alone cannot prove payment."
       },
       {
         "event": "CompleteRegistration",
-        "fileHint": "src/oscar/apps/customer/views.py"
+        "fileHint": "src/oscar/apps/customer/mixins.py",
+        "instructions": "Use user_registered after RegisterUserMixin saves a new user. Cover both registration views and exclude logins."
       }
     ]
   },
@@ -33,18 +38,22 @@
     "platform": "nextjs",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/shop",
     "repoRef": "8ce1a5877e68321d28e79a15e3efcf98c168969b",
-    "requirementsVersion": 2,
+    "requirementsVersion": 3,
     "eventRequirements": [
       {
-        "event": "Browser pixel"
+        "event": "Browser pixel",
+        "fileHint": "app/layout.tsx",
+        "instructions": "Load the pixel once in the shared storefront root layout."
       },
       {
         "event": "AddToCart",
-        "fileHint": "agent/tools/update-cart.ts"
+        "fileHint": "agent/tools/update-cart.ts",
+        "instructions": "Track a successful addition in the cart update tool. Exclude removals, failed mutations and discount changes."
       },
       {
         "event": "InitiateCheckout",
-        "fileHint": "lib/cart/client.ts"
+        "fileHint": "lib/cart/client.ts",
+        "instructions": "Use the successful prepareCheckoutAction path in handleCheckout before redirecting to a valid checkout URL. Exclude errors."
       }
     ]
   },
@@ -53,26 +62,32 @@
     "platform": "wordpress",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/woocommerce",
     "repoRef": "61c084e19ee4b3402191a8eb1200be30a1809399",
-    "requirementsVersion": 2,
+    "requirementsVersion": 3,
     "eventRequirements": [
       {
-        "event": "Browser pixel"
+        "event": "Browser pixel",
+        "fileHint": "plugins/woocommerce/includes/class-wc-frontend-scripts.php",
+        "instructions": "Use the storefront script enqueue hook to load and initialize the pixel once on public pages."
       },
       {
         "event": "AddToCart",
-        "fileHint": "plugins/woocommerce/includes/class-wc-cart.php"
+        "fileHint": "plugins/woocommerce/includes/class-wc-cart.php",
+        "instructions": "Listen for woocommerce_add_to_cart after the cart mutation succeeds. Include the product and quantity."
       },
       {
         "event": "InitiateCheckout",
-        "fileHint": "plugins/woocommerce/includes/shortcodes/class-wc-shortcode-checkout.php"
+        "fileHint": "plugins/woocommerce/includes/shortcodes/class-wc-shortcode-checkout.php",
+        "instructions": "Track entry into a valid checkout form once per checkout. Exclude empty carts, order receipt pages and refreshes."
       },
       {
         "event": "Purchase",
-        "fileHint": "plugins/woocommerce/includes/class-wc-order.php"
+        "fileHint": "plugins/woocommerce/includes/class-wc-order.php",
+        "instructions": "Use woocommerce_payment_complete for a paid order. Deduplicate by order ID."
       },
       {
         "event": "CompleteRegistration",
-        "fileHint": "plugins/woocommerce/includes/wc-user-functions.php"
+        "fileHint": "plugins/woocommerce/includes/wc-user-functions.php",
+        "instructions": "Use woocommerce_created_customer after account creation. Exclude existing customers signing in."
       }
     ]
   },
@@ -81,26 +96,32 @@
     "platform": "nextjs",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/saas-starter",
     "repoRef": "6e33e58b1e553a41fe22e6b941a7229a002de361",
-    "requirementsVersion": 2,
+    "requirementsVersion": 3,
     "eventRequirements": [
       {
-        "event": "Browser pixel"
+        "event": "Browser pixel",
+        "fileHint": "app/layout.tsx",
+        "instructions": "Initialize the pixel once in the root layout shared by public and account pages."
       },
       {
         "event": "CompleteRegistration",
-        "fileHint": "app/(login)/actions.ts"
+        "fileHint": "app/(login)/actions.ts",
+        "instructions": "Track signUp only after a new user is persisted. Exclude duplicate emails and sign-ins."
       },
       {
         "event": "InitiateCheckout",
-        "fileHint": "lib/payments/stripe.ts"
+        "fileHint": "lib/payments/stripe.ts",
+        "instructions": "Track successful Stripe session creation in createCheckoutSession before redirect. Exclude failed requests."
       },
       {
         "event": "StartTrial",
-        "fileHint": "app/api/stripe/checkout/route.ts"
+        "fileHint": "app/api/stripe/checkout/route.ts",
+        "instructions": "Verify the returned Stripe subscription has entered trialing. Deduplicate by subscription ID and exclude checkout session creation alone."
       },
       {
         "event": "Subscribe",
-        "fileHint": "lib/payments/stripe.ts"
+        "fileHint": "lib/payments/stripe.ts",
+        "instructions": "Use the subscription lifecycle handler with evidence of first successful payment. Exclude trial starts, renewals and repeated updates."
       }
     ]
   },
@@ -109,18 +130,22 @@
     "platform": "nextjs",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/cal.diy",
     "repoRef": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
-    "requirementsVersion": 2,
+    "requirementsVersion": 3,
     "eventRequirements": [
       {
-        "event": "Browser pixel"
+        "event": "Browser pixel",
+        "fileHint": "apps/web/app/layout.tsx",
+        "instructions": "Initialize the pixel once in the web root layout covering public booking pages."
       },
       {
         "event": "Schedule",
-        "fileHint": "packages/features/bookings/lib/service/RegularBookingService.ts"
+        "fileHint": "packages/features/bookings/lib/service/RegularBookingService.ts",
+        "instructions": "Track successful creation of a confirmed regular booking. Exclude dry runs, failed attempts and reschedules."
       },
       {
         "event": "CompleteRegistration",
-        "fileHint": "apps/web/app/api/auth/signup/handlers/selfHostedHandler.test.ts"
+        "fileHint": "apps/web/app/api/auth/signup/handlers/selfHostedHandler.ts",
+        "instructions": "Track successful creation of a new self-hosted account. Exclude failed validation and existing users."
       }
     ]
   },
@@ -129,22 +154,27 @@
     "platform": "ghost",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/Ghost",
     "repoRef": "3e72b8cc983684cd64f772cea87e47711fb35c83",
-    "requirementsVersion": 2,
+    "requirementsVersion": 3,
     "eventRequirements": [
       {
-        "event": "Browser pixel"
+        "event": "Browser pixel",
+        "fileHint": "ghost/core/frontend/helpers/ghost_head.js",
+        "instructions": "Initialize the pixel once in the public theme head output. Exclude admin pages."
       },
       {
         "event": "CompleteRegistration",
-        "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js"
+        "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js",
+        "instructions": "Track a newly persisted member after creation commits. Exclude lookups, updates and failed transactions."
       },
       {
         "event": "StartTrial",
-        "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js"
+        "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js",
+        "instructions": "Track the first transition to trialing for a member subscription. Deduplicate by subscription ID."
       },
       {
         "event": "Subscribe",
-        "fileHint": "e2e/tests/public/stripe-webhook-subscription-lifecycle.test.ts"
+        "fileHint": "ghost/core/server/services/stripe/services/webhook/invoice.ts",
+        "instructions": "Use recordInvoicePayment after the first successful positive payment for a subscription. Exclude zero-value trial invoices, renewals and webhook retries."
       }
     ]
   }

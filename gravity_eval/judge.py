@@ -25,7 +25,8 @@ def build_rubric(run):
         for kind, expected in (("installed", "Is the tracking item wired into the app?"),
                                ("correct", "Is it wired correctly for this app and trigger?")):
             checks.append({"id": f"{event}.{kind}", "event": event, "expected": expected,
-                           "conditional": False, "file_hint": item.get("fileHint")})
+                           "conditional": False, "file_hint": item.get("fileHint"),
+                           "instructions": item.get("instructions")})
     return {
         "original_prompt": run["prompt_text"],
         "codebase": base["name"],
@@ -80,7 +81,7 @@ def score(rubric, output, model=None):
         "unexpected_events": unexpected,
         "installation_score": round(100 * installed / len(expected)) if expected else None,
         "checks": checks, "notes": output["notes"],
-        "rubric_version": 5, "judge_model": model or "Codex default",
+        "rubric_version": 6, "judge_model": model or "Codex default",
     }
 
 

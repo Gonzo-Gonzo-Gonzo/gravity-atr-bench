@@ -6,6 +6,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from .discovery import discovery_summary
+
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / ".gravity" / "gravity.sqlite"
 
@@ -46,7 +48,7 @@ INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
 
 RUN_SUMMARY = """
 id, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
-created_at, installation_score, error,
+created_at, installation_score, error, discovery_json,
 json_extract(result_json, '$.event_counts.expected') AS expected_count,
 json_extract(result_json, '$.event_counts.installed') AS installed_count,
 json_extract(result_json, '$.event_counts.correct') AS correct_count,
@@ -67,6 +69,12 @@ class Store:
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 self._rename_browser_pixel(db)
                 db.execute("PRAGMA user_version = 1")
+            if "discovery_json" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN discovery_json TEXT")
+            for row in db.execute("""SELECT id, requirements_json, evidence_json FROM runs
+                                     WHERE evidence_json IS NOT NULL AND discovery_json IS NULL"""):
+                summary = discovery_summary(json.loads(row["requirements_json"]), json.loads(row["evidence_json"]))
+                db.execute("UPDATE runs SET discovery_json = ? WHERE id = ?", (json.dumps(summary), row["id"]))
             db.execute(
                 """INSERT INTO prompts (name, text)
                    SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM prompts)""",
@@ -178,9 +186,15 @@ class Store:
             except OSError as exc:
                 raise ValueError("Could not remove the run folder. Close any open files and retry.") from exc
 
+    @staticmethod
+    def _summary(row):
+        result = dict(row)
+        result["discovery"] = json.loads(result.pop("discovery_json") or "null")
+        return result
+
     def runs(self):
         with self.connection() as db:
-            return [dict(row) for row in db.execute(f"SELECT {RUN_SUMMARY} FROM runs ORDER BY id DESC")]
+            return [self._summary(row) for row in db.execute(f"SELECT {RUN_SUMMARY} FROM runs ORDER BY id DESC")]
 
     def run(self, run_id):
         with self.connection() as db:
@@ -190,7 +204,7 @@ class Store:
             """, (run_id,)).fetchone()
         if row is None:
             raise LookupError("Run does not exist.")
-        result = dict(row)
+        result = self._summary(row)
         for field in ("requirements", "evidence", "result"):
             value = result.pop(f"{field}_json")
             result[field] = json.loads(value) if value is not None else None
@@ -212,8 +226,10 @@ class Store:
 
     def save_evidence(self, run_id, evidence):
         with self.connection() as db:
-            db.execute("UPDATE runs SET evidence_json = ?, status = 'ready' WHERE id = ?",
-                       (json.dumps(evidence), run_id))
+            row = db.execute("SELECT requirements_json FROM runs WHERE id = ?", (run_id,)).fetchone()
+            summary = discovery_summary(json.loads(row["requirements_json"]), evidence)
+            db.execute("UPDATE runs SET evidence_json = ?, discovery_json = ?, status = 'ready' WHERE id = ?",
+                       (json.dumps(evidence), json.dumps(summary), run_id))
 
     def save_evaluation(self, run_id, result):
         with self.connection() as db:

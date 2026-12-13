@@ -46,6 +46,12 @@ class Application:
         self.catalog = catalog if catalog is not None else json.loads(
             (ROOT / "cases/codebases.json").read_text(encoding="utf-8")
         )
+        for base in self.catalog:
+            if base.get("requirementsVersion", 1) >= 3 or catalog is None:
+                for item in base["eventRequirements"]:
+                    for key in ("event", "fileHint", "instructions"):
+                        if not isinstance(item.get(key), str) or not item[key].strip():
+                            raise ValueError(f"{base['name']} / {item.get('event', '?')} requires {key}")
         self.simulator = simulator or simulate
         self.judge = judge
         self.jobs = ThreadPoolExecutor(max_workers=1)

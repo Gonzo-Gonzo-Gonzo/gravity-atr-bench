@@ -20,7 +20,7 @@ The run records the rendered prompt, codebase commit, and requirements at launch
 
 ## What the evaluation measures
 
-- Each codebase lists its expected events and optional file hints. The browser pixel counts as one required item. The scorecard gives two fractions over that list: items installed and items installed correctly. The installation percentage measures presence. Each verdict cites its evidence. Additional installed events appear separately and do not change the denominator.
+- Define each codebase once in `cases/codebases.json` with `requirementsVersion: 3`. Each entry in `eventRequirements` needs an `event`, a repository-relative `fileHint`, and `instructions` describing the successful trigger and exclusions. Restart the app after catalog edits. The judge uses the saved run snapshot, and the coding agent does not receive the answer key. The browser pixel counts as one required item. The scorecard gives two fractions over that list: items installed and items installed correctly. The installation percentage measures presence. Each verdict cites its evidence. Additional installed events appear separately and do not change the denominator.
 - The prompt score averages installation percentages for scored runs of the current revision. Correctness is reported separately.
 - Findings describe the available evidence. The judge reads the source patch and trace. An application behavior that requires runtime evidence remains unverified when the trace lacks that evidence.
 

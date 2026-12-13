@@ -37,17 +37,19 @@
         },
         "requirementsVersion": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 3
         },
         "eventRequirements": {
           "type": "array",
-          "description": "Expected tracking items including the shared browser pixel. Hints identify a possible implementation location.",
+          "description": "Each tracking item specifies its expected source file and trigger criteria.",
           "minItems": 1,
           "items": {
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "event"
+              "event",
+              "fileHint",
+              "instructions"
             ],
             "properties": {
               "event": {
@@ -57,6 +59,10 @@
               "fileHint": {
                 "type": "string",
                 "minLength": 1
+              },
+              "instructions": {
+                "type": "string",
+                "pattern": "\\S"
               }
             }
           }
