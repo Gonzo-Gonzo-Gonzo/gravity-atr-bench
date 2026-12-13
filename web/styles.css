@@ -252,3 +252,22 @@ textarea { min-height: 210px; resize: vertical; font-size: 14px; line-height: 1.
 td .grade-chart { min-width:230px; }
 td .grade-strip { height:6px; }
 @media (max-width:480px) { .stage-line { grid-template-columns:74px minmax(20px,1fr) auto 36px; gap:4px; font-size:12px; } }
+
+.run-picker { display: grid; gap: 10px; }
+.run-picker .choices { max-height: 14rem; overflow-y: auto; }
+.run-picker .choices label[hidden] { display: none; }
+.revision-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.prompt-tree { list-style: none; margin: 0; padding: 0; }
+.prompt-tree > li { position: relative; padding-top: 1rem; }
+.prompt-tree .prompt-tree { margin-left: clamp(8px, 2vw, 28px); }
+.prompt-tree .prompt-tree > li { padding-left: clamp(12px, 2vw, 26px); }
+.prompt-tree .prompt-tree > li::before, .prompt-tree .prompt-tree > li::after { content: ""; position: absolute; left: 0; border-color: #9caf98; border-style: solid; }
+.prompt-tree .prompt-tree > li::before { top: 0; bottom: 0; border-width: 0 0 0 2px; }
+.prompt-tree .prompt-tree > li:last-child::before { height: 2.6rem; }
+.prompt-tree .prompt-tree > li::after { top: 2.6rem; width: clamp(12px, 2vw, 26px); border-width: 2px 0 0; }
+.prompt-node h2 { margin: 0 0 12px; }
+.prompt-body, .change-note p { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 82ch; line-height: 1.6; }
+.change-note { background: #f4f7ef; padding: 10px 14px; margin-bottom: 12px; }
+.change-note p { margin: 4px 0 0; }
+.prompt-node footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--line); }

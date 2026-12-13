@@ -119,7 +119,7 @@ function runTable(runs) {
     </tr></thead><tbody>${runs.map((run) => `<tr>
       <td><code title="${escape(runFolder(run))}">${escape(run.id)}</code></td>
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
-      <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)}</span>` : ""}</td>
+      <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)} (#${escape(run.prompt_id)})</span>` : ""}</td>
       <td>${escape(run.model)}</td>
       <td>${pill(run.status)}</td>
       <td class="scored">${run.event_counts?.discovered == null ? "-" : run.event_counts.discovery_unknown === run.expected_count ? "Unknown" : `${run.event_counts.discovered}/${run.expected_count}`}</td>
@@ -266,7 +266,7 @@ function discoveryOverview(runs) {
 function overview() {
   const lineages = new Map();
   for (const run of state.runs) {
-    lineages.set(`${run.prompt_id}:${run.prompt_revision}`, `${run.prompt_name} · v${run.prompt_revision}`);
+    lineages.set(`${run.prompt_id}:${run.prompt_revision}`, `${run.prompt_name} · v${run.prompt_revision} (#${run.prompt_id})`);
   }
   const filter = lineages.size ? `<label class="filter">Prompt version
       <select id="score-filter">${selectOptions([["", "All versions"], ...lineages], state.promptFilter)}</select></label>` : "";
@@ -281,19 +281,34 @@ function overview() {
     ${runTable(runs.slice(0, 8))}</section>`;
 }
 
+function revisionLabel(prompt) {
+  return `${prompt.name} · v${prompt.revision} (#${prompt.id})`;
+}
+
 function promptList() {
   const create = button("New prompt", "new-prompt", undefined, "primary");
-  return heading("Prompts", "Write the task agents receive, then compare installation scores across runs.", create) +
-    (!state.prompts.length ? empty("No prompts yet", "Add a prompt to start evaluating agents.") :
-      `<div class="table-wrap"><table><thead><tr><th scope="col">Prompt</th><th scope="col">Test runs</th>
-      <th scope="col">Installation score</th><th scope="col">Actions</th></tr></thead><tbody>
-      ${state.prompts.map((prompt) => {
-        const scoredRuns = state.runs.filter((run) => String(run.prompt_id) === String(prompt.id));
-        return `<tr><td><strong>${escape(prompt.name)}</strong>${prompt.revision ? ` <span class="muted small">v${escape(prompt.revision)}</span>` : ""}</td>
-          <td>${escape(prompt.runs_count ?? scoredRuns.length)}</td>
-          <td class="scored">${score(prompt.overall_score)}</td>
-          <td><div class="detail-meta">${button("Edit", "edit-prompt", prompt.id)}${button("Run test", "run-prompt", prompt.id)}</div></td></tr>`;
-      }).join("")}</tbody></table></div>`);
+  const children = new Map();
+  for (const prompt of state.prompts) {
+    const parent = prompt.parent_id ?? null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(prompt);
+  }
+  function branches(parent) {
+    const nodes = children.get(parent);
+    if (!nodes) return "";
+    return `<ul class="prompt-tree">${nodes.map(prompt => `<li>
+      <article class="card prompt-node">
+        <h2>${escape(prompt.name)}</h2>
+        ${prompt.explanation ? `<div class="change-note"><strong>What changed and why</strong><p>${escape(prompt.explanation)}</p></div>` : ""}
+        <div class="prompt-body">${escape(prompt.text)}</div>
+        <footer><span class="small muted">${prompt.runs_count} test ${prompt.runs_count === 1 ? "run" : "runs"}${prompt.overall_score == null ? "" : ` · Installation score ${score(prompt.overall_score)}`}</span>
+          <div class="detail-meta">${button("Create revision", "revise-prompt", prompt.id)}${button("Run test", "run-prompt", prompt.id)}</div>
+        </footer>
+      </article>${branches(prompt.id)}
+    </li>`).join("")}</ul>`;
+  }
+  return heading("Prompts", "Branch from any prompt to try a revision.", create) +
+    (branches(null) || empty("No prompts yet", "Add a prompt to start evaluating agents."));
 }
 
 function repoLink(codebase, tail = "") {
@@ -558,7 +573,7 @@ function runDetail(run) {
   const result = run.result || {};
   const canEvaluate = Boolean(evidence.gauge_run_id || evidence.transcript || evidence.diff)
     && !activeStatuses.has(run.status);
-  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.prompt_name} · v${run.prompt_revision}` : run.prompt_name,
+  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.prompt_name} · v${run.prompt_revision} (#${run.prompt_id})` : run.prompt_name,
     canEvaluate ? button(run.result ? "Re-evaluate" : "Evaluate run", "evaluate", run.id, "primary") : "")}
     <div class="card">
       <div class="detail-meta">${pill(run.status)}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
@@ -641,6 +656,7 @@ function selectOptions(values, selected = "") {
 
 let submitEditor;
 function showEditor(title, fields, submitLabel, action) {
+  $("#editor-fields").oninput = null;
   $("#editor-title").textContent = title;
   $("#editor-fields").innerHTML = fields;
   $("#editor-submit").textContent = submitLabel;
@@ -651,12 +667,14 @@ function showEditor(title, fields, submitLabel, action) {
 
 function editPrompt(id) {
   const prompt = state.prompts.find((item) => String(item.id) === id);
-  showEditor(prompt ? "Edit prompt" : "New prompt", `
+  showEditor(prompt ? "Create revision" : "New prompt", `
+    ${prompt ? `<p>Branching from ${escape(revisionLabel(prompt))}</p>` : ""}
     <label>Name<input name="name" required maxlength="120" value="${escape(prompt?.name)}" autofocus></label>
     <label>Prompt<textarea name="text" required maxlength="30000" rows="11" aria-describedby="prompt-variables">${escape(prompt?.text)}</textarea></label>
     <p class="muted small" id="prompt-variables">Use <code>{{advertiser}}</code> and <code>{{platform}}</code> for values supplied at run time.</p>
-  `, "Save prompt", async (fields) => {
-    await api("/api/prompts", prompt ? { ...fields, id: prompt.id } : fields);
+    ${prompt ? '<label>What changed and why?<textarea name="explanation" maxlength="4000" required rows="3"></textarea></label>' : ""}
+  `, prompt ? "Create revision" : "Save prompt", async (fields) => {
+    await api("/api/prompts", prompt ? { ...fields, parent_id: prompt.id } : fields);
     location.hash = "#prompts";
     notice("Prompt saved.");
   });
@@ -679,48 +697,100 @@ function startRun(promptId, codebaseName) {
     editPrompt();
     return;
   }
+  const categories = [...new Set(state.catalog.map(base => base.businessCategory).filter(Boolean))].sort();
+  const accepted = new Set();
   showEditor("New test run", `
-    <label>Prompt<select name="prompt_id" required autofocus>${selectOptions(state.prompts.map((p) => [p.id, p.name]), promptId)}</select></label>
-    <fieldset><legend>Codebases</legend><div class="choices">
+    <label>Prompt<select name="prompt_id" required autofocus>${selectOptions(state.prompts.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
+    <fieldset class="run-picker"><legend>Codebases</legend>
+      <label>Search codebases<input type="search" id="run-search"></label>
+      <label>Business category<select id="run-category">${selectOptions([["", "All categories"], ...categories.map(c => [c, c])])}</select></label>
+      <div><button type="button" id="run-select">Select all matches</button>
+      <button type="button" id="run-clear">Clear selection</button></div>
+      <div class="choices">
       ${state.catalog.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
         ${base.name === codebaseName || !codebaseName && index === 0 ? "checked" : ""}> ${escape(base.name)}</label>`).join("")}
-    </div></fieldset>
+    </div><span id="run-matches"></span></fieldset>
+    <fieldset class="run-picker"><legend>Models</legend>
+      <div><button type="button" id="models-all">Select all models</button>
+      <button type="button" id="models-clear">Clear selection</button></div>
+      <div class="choices">${codexModels.map(([id, label]) =>
+        `<label><input name="model" type="checkbox" value="${escape(id)}"> ${escape(label)}</label>`).join("")}</div>
+    </fieldset>
+    <label>Simulations per codebase and model<input name="sample_size" id="run-samples" type="number" min="1" max="100" required value="1"></label>
+    <output id="run-total" aria-live="polite"></output>
     <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
     <input name="agent" type="hidden" value="CODEX_CLI">
-    <label>Model<select name="model" required>
-      <option value="" selected disabled>Choose a Codex model</option>
-      ${selectOptions(codexModels)}
-    </select></label>
   `, "Start test run", async (fields) => {
-    const prompt = state.prompts.find((item) => String(item.id) === fields.prompt_id);
     const selected = [...$("#editor-fields").querySelectorAll('[name="codebase"]:checked:not(:disabled)')];
     if (!selected.length) throw new Error("Select at least one codebase.");
-    // Send all choices before reporting any errors so partial success remains visible.
-    const runs = await Promise.allSettled(selected.map(({ value }) => api("/api/runs", {
-      ...fields, prompt_id: prompt.id, codebase: value,
-    })));
+    if (!models.some(model => model.checked)) throw new Error("Select at least one model.");
+    const requests = pendingRequests(fields);
+    if (!requests.length) throw new Error("All selected combinations are already queued.");
+    const runs = await Promise.allSettled(requests.map(request => api("/api/runs", request)));
     const queued = [];
     const failures = [];
     runs.forEach((result, index) => {
-      const checkbox = selected[index];
+      const request = requests[index];
       if (result.status === "fulfilled") {
-        queued.push(result.value);
-        checkbox.checked = false;
-        checkbox.disabled = true;
+        queued.push(...result.value.run_ids);
+        accepted.add(JSON.stringify(request));
       } else {
-        failures.push(`${checkbox.value}: ${result.reason.message}`);
+        failures.push(`${request.codebase} / ${request.model}: ${result.reason.message}`);
       }
     });
     if (failures.length) {
+      updatePicker();
       if (queued.length) {
         notice(`${queued.length} test run(s) queued.`);
         refresh();
       }
       throw new Error(failures.join("\n"));
     }
-    location.hash = queued.length === 1 ? `#runs/${encodeURIComponent(queued[0].id)}` : "#runs";
+    location.hash = queued.length === 1 ? `#runs/${encodeURIComponent(queued[0])}` : "#runs";
     notice(queued.length === 1 ? "Test run queued." : `${queued.length} test runs queued.`);
   });
+  const choices = [...$("#editor-fields").querySelectorAll('[name="codebase"]')];
+  const models = [...$("#editor-fields").querySelectorAll('[name="model"]')];
+  function pendingRequests(fields) {
+    return choices.filter(choice => choice.checked).flatMap(choice =>
+      models.filter(model => model.checked).map(model => ({
+        prompt_id: Number(fields.prompt_id), advertiser: fields.advertiser, agent: fields.agent,
+        codebase: choice.value, model: model.value, sample_size: Number(fields.sample_size),
+      }))).filter(request => !accepted.has(JSON.stringify(request)));
+  }
+  function updatePicker() {
+    const query = $("#run-search").value.trim().toLowerCase();
+    const category = $("#run-category").value;
+    let matches = 0;
+    choices.forEach((choice, index) => {
+      const base = state.catalog[index];
+      const visible = (!category || base.businessCategory === category) &&
+        [base.name, base.framework, base.platform, base.businessCategory].some(value => value?.toLowerCase().includes(query));
+      choice.parentElement.hidden = !visible;
+      if (visible) matches++;
+    });
+    const count = choices.filter(choice => choice.checked).length;
+    $("#run-matches").textContent = matches ? `${matches} matching codebases` : "No matching codebases";
+    const fields = Object.fromEntries(new FormData($("#editor-form")));
+    const total = pendingRequests(fields).length * Number(fields.sample_size);
+    $("#run-total").textContent = `${count} codebases · ${models.filter(model => model.checked).length} models · ${total} simulations`;
+  }
+  $("#editor-fields").oninput = updatePicker;
+  for (const [id, checked] of [["models-all", true], ["models-clear", false]]) {
+    document.getElementById(id).onclick = () => {
+      models.forEach(model => { model.checked = checked; });
+      updatePicker();
+    };
+  }
+  $("#run-select").onclick = () => {
+    choices.filter(choice => !choice.parentElement.hidden && !choice.disabled).forEach(choice => { choice.checked = true; });
+    updatePicker();
+  };
+  $("#run-clear").onclick = () => {
+    choices.forEach(choice => { choice.checked = false; });
+    updatePicker();
+  };
+  updatePicker();
 }
 
 $("#editor-form").addEventListener("submit", async (event) => {
@@ -766,7 +836,7 @@ document.addEventListener("click", (event) => {
   if (action === "new-run") startRun();
   if (action === "run-prompt") startRun(id);
   if (action === "run-codebase") startRun(undefined, id);
-  if (action === "new-prompt" || action === "edit-prompt") editPrompt(id);
+  if (action === "new-prompt" || action === "revise-prompt") editPrompt(id);
   if (action === "close-dialog") $("#editor").close();
   if (action === "delete-run" || action === "cancel-delete") {
     confirmingRun = action === "delete-run" ? id : null;

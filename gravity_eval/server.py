@@ -67,9 +67,15 @@ class Application:
         advertiser = required_text({"advertiser": data.get("advertiser", "yipee")}, "advertiser", 120)
         if not advertiser.isprintable():
             raise ValueError("Advertiser must fit on one line.")
-        run_id = self.store.create_run(identifier(data.get("prompt_id")), selected, agent, model_id(data), advertiser)
-        self.jobs.submit(self.run_simulation, run_id)
-        return self.store.run(run_id)
+        count = data.get("sample_size", 1)
+        if type(count) is not int or not 1 <= count <= 100:
+            raise ValueError("Sample size must be a whole number from 1 to 100.")
+        ids = self.store.create_samples(identifier(data.get("prompt_id")), selected, agent, model_id(data), advertiser, count)
+        for run_id in ids:
+            self.jobs.submit(self.run_simulation, run_id)
+        if "sample_size" in data:
+            return {"run_ids": ids}
+        return self.store.run(ids[0])
 
     def run_simulation(self, run_id):
         self.store.transition(run_id, ("queued",), "running")
@@ -147,9 +153,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 data = self.read_json()
                 if path == "/api/prompts":
-                    prompt_id = identifier(data["id"]) if data.get("id") is not None else None
+                    parent = data.get("parent_id", data.get("id"))
                     return self.respond(app.store.save_prompt(
-                        required_text(data, "name", 120), required_text(data, "text", 30000), prompt_id,
+                        required_text(data, "name", 120), required_text(data, "text", 30000),
+                        identifier(parent) if parent is not None else None,
+                        required_text(data, "explanation", 4000) if parent is not None else None,
                     ))
                 if path == "/api/runs":
                     return self.respond(app.launch(data), HTTPStatus.ACCEPTED)

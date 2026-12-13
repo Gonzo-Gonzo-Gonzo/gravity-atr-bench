@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS runs (
     error TEXT
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS deleted_prompts (
+    prompt_id INTEGER PRIMARY KEY REFERENCES prompts(id)
+) STRICT;
+
 -- Existing runs tables use plain INTEGER PRIMARY KEY, which can reuse deleted IDs.
 CREATE TABLE IF NOT EXISTS run_sequence (last_id INTEGER NOT NULL) STRICT;
 INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
@@ -67,6 +71,10 @@ class Store:
         with self.connection() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
+            if "parent_id" not in {row["name"] for row in db.execute("PRAGMA table_info(prompts)")}:
+                db.execute("BEGIN")
+                db.execute("ALTER TABLE prompts ADD COLUMN parent_id INTEGER REFERENCES prompts(id)")
+                db.execute("ALTER TABLE prompts ADD COLUMN explanation TEXT")
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 self._rename_browser_pixel(db)
                 db.execute("PRAGMA user_version = 1")
@@ -130,41 +138,51 @@ class Store:
                        round(avg(r.installation_score)) AS overall_score
                 FROM prompts p LEFT JOIN runs r
                     ON p.id = r.prompt_id AND p.revision = r.prompt_revision
+                WHERE p.id NOT IN (SELECT prompt_id FROM deleted_prompts)
                 GROUP BY p.id ORDER BY p.id DESC
             """)]
 
-    def save_prompt(self, name, text, prompt_id=None):
+    def save_prompt(self, name, text, parent_id=None, explanation=None):
         with self.connection() as db:
-            if prompt_id is None:
+            if parent_id is None:
                 row = db.execute(
                     "INSERT INTO prompts (name, text) VALUES (?, ?) RETURNING *", (name, text),
                 ).fetchone()
             else:
+                if not isinstance(explanation, str) or not explanation.strip():
+                    raise ValueError("Describe what changed and why.")
                 row = db.execute("""
-                    UPDATE prompts SET name = ?, text = ?,
-                        revision = revision + CASE WHEN text <> ? THEN 1 ELSE 0 END
-                    WHERE id = ? RETURNING *
-                """, (name, text, text, prompt_id)).fetchone()
+                    INSERT INTO prompts (name, text, parent_id, explanation, revision)
+                    SELECT ?, ?, id, ?, revision + 1 FROM prompts
+                    WHERE id = ? AND id NOT IN (SELECT prompt_id FROM deleted_prompts) RETURNING *
+                """, (name, text, explanation.strip(), parent_id)).fetchone()
             if row is None:
                 raise LookupError("Prompt does not exist.")
             return dict(row)
 
     def create_run(self, prompt_id, codebase, agent, model, advertiser):
+        return self.create_samples(prompt_id, codebase, agent, model, advertiser, 1)[0]
+
+    def create_samples(self, prompt_id, codebase, agent, model, advertiser, count):
         with self.connection() as db:
-            prompt = db.execute("SELECT * FROM prompts WHERE id = ?", (prompt_id,)).fetchone()
+            prompt = db.execute("""SELECT * FROM prompts WHERE id = ?
+                                   AND id NOT IN (SELECT prompt_id FROM deleted_prompts)""", (prompt_id,)).fetchone()
             if prompt is None:
                 raise LookupError("Prompt does not exist.")
             prompt_text = prompt["text"].replace("{{platform}}", codebase["platform"]).replace(
                 "{{advertiser}}", json.dumps(advertiser, ensure_ascii=False)[1:-1],
             )
-            run_id = db.execute("UPDATE run_sequence SET last_id = last_id + 1 RETURNING last_id").fetchone()[0]
-            db.execute("""
-                INSERT INTO runs (id, prompt_id, prompt_revision, prompt_name, prompt_text,
-                    codebase, advertiser, requirements_json, agent, model, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
-            """, (run_id, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
-                  advertiser, json.dumps(codebase), agent, model))
-            return run_id
+            run_ids = []
+            for _ in range(count):
+                run_id = db.execute("UPDATE run_sequence SET last_id = last_id + 1 RETURNING last_id").fetchone()[0]
+                db.execute("""
+                    INSERT INTO runs (id, prompt_id, prompt_revision, prompt_name, prompt_text,
+                        codebase, advertiser, requirements_json, agent, model, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
+                """, (run_id, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
+                      advertiser, json.dumps(codebase), agent, model))
+                run_ids.append(run_id)
+            return run_ids
 
     def delete_run(self, run_id):
         with self.connection() as db:

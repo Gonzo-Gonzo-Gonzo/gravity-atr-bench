@@ -49,6 +49,17 @@ class ApplicationTest(unittest.TestCase):
         output = judge_output(rubric)
         return score(rubric, output, model)
 
+    def test_sample_size_runs_each_simulation(self):
+        request = {"prompt_id": self.store.prompts()[0]["id"], "codebase": self.app.catalog[0]["name"],
+                   "agent": "CODEX_CLI", "model": "test-model"}
+        for invalid in (0, 101, 1.5, True):
+            with self.assertRaises(ValueError):
+                self.app.launch(dict(request, sample_size=invalid))
+        ids = self.app.launch(dict(request, sample_size=3))["run_ids"]
+        self.assertEqual(len(set(ids)), 3)
+        self.app.jobs.submit(lambda: None).result(10)
+        self.assertEqual([self.store.run(i)["status"] for i in ids], ["ready"] * 3)
+
     def test_prompt_run_evaluation_and_revision_snapshot(self):
         prompt = self.store.prompts()[0]
         run = self.app.launch({
@@ -73,7 +84,17 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(completed["installation_score"], 100)
         self.assertEqual(completed["result"]["judge_model"], "judge-model")
         self.assertEqual(self.store.prompts()[0]["overall_score"], 100)
-        saved = self.store.save_prompt("New revision", "New prompt", prompt["id"])
+        saved = self.store.save_prompt("New revision", "New prompt", prompt["id"], "Clarify setup to reduce errors.")
+        sibling = self.store.save_prompt("Alternative", "Other prompt", prompt["id"], "Test shorter wording.")
+        child = self.store.save_prompt("Follow-up", "Third prompt", saved["id"], "Specify the event names.")
+        self.assertEqual(saved["parent_id"], sibling["parent_id"])
+        self.assertEqual(child["parent_id"], saved["id"])
+        self.assertEqual(child["revision"], 3)
+        original = next(p for p in self.store.prompts() if p["id"] == prompt["id"])
+        self.assertEqual(original["overall_score"], 100)
+        self.assertEqual(original["text"], prompt["text"])
+        with self.assertRaises(ValueError):
+            self.store.save_prompt("Missing note", "Draft", prompt["id"])
         self.assertEqual(saved["revision"], 2)
         self.assertIsNone(self.store.prompts()[0]["overall_score"])
         self.assertEqual(self.store.run(run["id"])["prompt_text"], ready["prompt_text"])
