@@ -49,11 +49,12 @@ INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
 RUN_SUMMARY = """
 id, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
 created_at, installation_score, error, discovery_json,
+json_extract(result_json, '$.event_counts') AS counts_json,
 json_extract(result_json, '$.event_counts.expected') AS expected_count,
 json_extract(result_json, '$.event_counts.installed') AS installed_count,
 json_extract(result_json, '$.event_counts.correct') AS correct_count,
 EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
-    WHERE json_extract(value, '$.verdict') = 'fail') AS installation_failed,
+    WHERE json_extract(value, '$.installed') = 0 OR json_extract(value, '$.verdict') IN ('fail', 'not_installed')) AS installation_failed,
 EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
     WHERE json_extract(value, '$.verdict') = 'unverified') AS installation_unverified
 """
@@ -189,6 +190,7 @@ class Store:
     @staticmethod
     def _summary(row):
         result = dict(row)
+        result["event_counts"] = json.loads(result.pop("counts_json") or "null")
         result["discovery"] = json.loads(result.pop("discovery_json") or "null")
         return result
 

@@ -26,13 +26,17 @@
             "description": "Exact check ID from the supplied rubric."
           },
           "verdict": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
-              "pass",
-              "fail",
-              "unverified",
-              "not_applicable"
-            ]
+              "correct",
+              "incorrect",
+              "partial",
+              null
+            ],
+            "description": "Use null when installation is not established. Grade only observed installations."
           },
           "reason": {
             "type": "string",
@@ -40,7 +44,7 @@
           },
           "evidence": {
             "type": "string",
-            "description": "File and symbol, trace sequence, or observed payload. Empty when no evidence is available."
+            "description": "Required diff or trace citation, including evidence gaps for missing installations."
           }
         }
       }

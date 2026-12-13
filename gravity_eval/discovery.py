@@ -24,8 +24,12 @@ def plan_events(output):
     events = scan.get("events")
     if not isinstance(events, list):
         return None
-    return {item["event"] for item in events if isinstance(item, dict)
-            and item.get("status") == "located" and isinstance(item.get("event"), str)}
+    pixel = scan.get("pixel") or {}
+    found = {item["event"] for item in events if isinstance(item, dict)
+            and item.get("event") != "Browser pixel" and item.get("status") == "located" and isinstance(item.get("event"), str)}
+    if isinstance(pixel, dict) and (pixel.get("layout") or pixel.get("existing")):
+        found.add("Browser pixel")
+    return found
 
 
 def discovery_summary(requirements, evidence):
@@ -71,5 +75,6 @@ def discovery_summary(requirements, evidence):
     expected = {item["event"] for item in requirements["eventRequirements"]
                 if item["event"] != "Browser pixel" and (requirements.get("requirementsVersion", 1) >= 2
                 or any(s["expectedCount"] > 0 for s in item.get("scenarios", [])))}
-    return {"attempts": attempts, "expected": sorted(expected),
+    return {"pixel_found": "Browser pixel" in located if any(a["captured"] for a in attempts) else None,
+            "attempts": attempts, "expected": sorted(expected),
             "suggested": sorted(expected & located) if any(a["captured"] for a in attempts) else None}

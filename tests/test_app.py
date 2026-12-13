@@ -12,14 +12,22 @@ def evidence(_run):
     return {
         "gauge_run_id": "fixture-run",
         "diff": "diff --git a/layout.js b/layout.js",
-        "transcript": [],
+        "transcript": [
+            {"seq": 1, "payload": {"type": "tool_call", "tool_id": "test",
+             "input": {"command": "npx @gravity-ai/tracking setup full --discover-events --json"}}},
+            {"seq": 2, "payload": {"type": "tool_result", "tool_id": "test",
+             "output": json.dumps({"event_selection": "discover", "scan": {
+                 "pixel": {"layout": {"file": "layout.js"}},
+                 "events": [{"event": name, "status": "located"} for name in
+                            ["CompleteRegistration", "InitiateCheckout", "StartTrial", "Subscribe", "AddToCart"]]}})}},
+        ],
     }
 
 
 def judge_output(rubric):
     return {
         "checks": [
-            {"id": check["id"], "verdict": "pass", "evidence": "fixtures/app.js:handler", "reason": "Verified."}
+            {"id": check["id"], "verdict": "correct", "evidence": "fixtures/app.js:handler", "reason": "Verified."}
             for check in rubric["checks"]
         ],
         "notes": "Synthetic test.",
@@ -54,7 +62,7 @@ class ApplicationTest(unittest.TestCase):
         self.assertIn("Website platform: nextjs.", ready["prompt_text"])
         self.assertEqual(ready["requirements"]["eventRequirements"][3]["event"], "StartTrial")
         item = ready["requirements"]["eventRequirements"][3]
-        check = build_rubric(ready)["checks"][7]
+        check = build_rubric(ready)["checks"][3]
         self.assertEqual(check["instructions"], item["instructions"])
         self.assertEqual(check["file_hint"], item["fileHint"])
         self.assertNotIn(item["instructions"], ready["prompt_text"])
@@ -76,20 +84,32 @@ class ApplicationTest(unittest.TestCase):
         })
         output = judge_output(rubric)
         output["checks"][0]["evidence"] = ""
-        results = score(rubric, output)
-        self.assertEqual(results["checks"][0]["verdict"], "unverified")
-        self.assertLess(results["installation_score"], 100)
+        with self.assertRaises(ValueError):
+            score(rubric, output)
 
-    def test_scorecard_separates_presence_and_correctness(self):
-        rubric = build_rubric({"prompt_text": "Install", "requirements": self.app.catalog[0], "evidence": evidence(None)})
+    def test_discovery_and_three_grades(self):
+        rubric = build_rubric({"prompt_text": "", "requirements": self.app.catalog[0], "evidence": evidence(None)})
         output = judge_output(rubric)
-        for check in output["checks"]:
-            check["verdict"] = "pass" if check["id"] == "Browser pixel.installed" else "fail"
-        output["unexpected_events"] = [{"event":"Contact", "evidence":"contact.py:submit"}]
+        for check, grade in zip(output["checks"], ["correct", "partial", "incorrect", "correct", None]):
+            check["verdict"] = grade
+        output["unexpected_events"] = [{"event": "Contact", "evidence": "contact.py:submit"}]
         result = score(rubric, output)
-        self.assertEqual(result["installation_score"], 20)
-        self.assertEqual(result["event_counts"], {"expected":5, "installed":1, "correct":0})
+        self.assertEqual(result["installation_score"], 60)
+        self.assertEqual(result["event_counts"], dict(expected=5, discovered=4, discovery_unknown=0,
+                         installed=3, correct=1, incorrect=1, partial=1))
+        self.assertIsNone(result["checks"][3]["verdict"])
+        self.assertIsNone(result["checks"][4]["verdict"])
+        self.assertTrue(result["checks"][4]["discovered"])
+        self.assertFalse(result["checks"][4]["installed"])
+        self.assertEqual(result["checks"][3]["observed_verdict"], "correct")
+        self.assertFalse(result["checks"][3]["installed"])
         self.assertEqual(result["unexpected_events"][0]["event"], "Contact")
+
+    def test_missing_discovery(self):
+        rubric = build_rubric({"prompt_text": "", "requirements": self.app.catalog[0], "evidence": {}})
+        result = score(rubric, judge_output(rubric))
+        self.assertEqual(result["event_counts"]["discovery_unknown"], 5)
+        self.assertEqual(result["installation_score"], 0)
 
     def test_delete_run_removes_files_and_score_without_reusing_id(self):
         prompt = self.store.prompts()[0]
@@ -104,7 +124,7 @@ class ApplicationTest(unittest.TestCase):
         self.assertTrue(folder.exists())
         self.store.save_evidence(run_id, evidence(None))
         self.store.save_evaluation(run_id, self.annotate(self.store.run(run_id), "test"))
-        self.assertEqual(self.store.prompts()[0]["overall_score"], 100)
+        self.assertEqual(self.store.prompts()[0]["overall_score"], 80)
         self.store.delete_run(run_id)
         self.assertFalse(folder.exists())
         self.assertIsNone(self.store.prompts()[0]["overall_score"])

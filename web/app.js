@@ -9,6 +9,7 @@ const statusNames = {
   evaluating: "Evaluating",
   complete: "Complete",
   failed: "Failed",
+  correct: "Correct", incorrect: "Incorrect", partial: "Partial",
   pass: "Pass",
   fail: "Fail",
   unverified: "Unverified",
@@ -114,13 +115,14 @@ function runTable(runs) {
   if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
   return `<div class="table-wrap"><table><thead><tr>
     <th scope="col">Folder</th><th scope="col">Codebase</th><th scope="col">Prompt</th><th scope="col">Model</th>
-    <th scope="col">Status</th><th scope="col">Installed</th><th scope="col">Correct</th><th scope="col">Started</th><th scope="col">Actions</th>
+    <th scope="col">Status</th><th scope="col">Discovered</th><th scope="col">Installed</th><th scope="col">Installation quality</th><th scope="col">Started</th><th scope="col">Actions</th>
     </tr></thead><tbody>${runs.map((run) => `<tr>
       <td><code title="${escape(runFolder(run))}">${escape(run.id)}</code></td>
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
       <td>${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)}</span>` : ""}</td>
       <td>${escape(run.model)}</td>
       <td>${pill(run.status)}</td>
+      <td class="scored">${run.event_counts?.discovered == null ? "-" : run.event_counts.discovery_unknown === run.expected_count ? "Unknown" : `${run.event_counts.discovered}/${run.expected_count}`}</td>
       <td class="scored">${run.expected_count != null ? `${run.installed_count}/${run.expected_count}` : score(run.installation_score)}</td>
       <td class="scored">${run.expected_count != null ? `${run.correct_count}/${run.expected_count}` : "—"}</td>
       <td class="muted small">${escape(date(run.created_at))}</td>
@@ -128,7 +130,61 @@ function runTable(runs) {
     </tr>`).join("")}</tbody></table></div>`;
 }
 
+const grades = ["correct", "partial", "incorrect"];
+
+function gradeChart(counts, compact = false) {
+  if (!counts.installed) return '<span class="muted small">No installations</span>';
+  return `<div class="grade-chart">
+    <div class="grade-strip" aria-hidden="true">${grades.map(key =>
+      `<span class="tone-${key}" style="width:${100 * counts[key] / counts.installed}%"></span>`).join("")}</div>
+    <div class="grade-key">${grades.map(key => {
+      const percent = score(100 * counts[key] / counts.installed);
+      return `<span title="${statusNames[key]}: ${counts[key]} of ${counts.installed} installed (${percent})"><i class="tone-${key}"></i>${statusNames[key]} <b>${counts[key]}</b>${compact ? "" : ` (${percent})`}</span>`;
+    }).join("")}</div></div>`;
+}
+
+function stageChart(counts) {
+  const missing = counts.discovered - counts.installed;
+  return `<div class="stage-chart">
+    ${["discovered", "installed"].map(key => {
+      const value = 100 * counts[key] / counts.expected;
+      return `<div class="stage-line"><span>${key === "installed" ? "Installed" : "Discovered"}</span>
+        <div class="stage-track"><div class="tone-${key}" style="width:${value}%"></div></div>
+        <span>${counts[key]}/${counts.expected}</span><b>${score(value)}</b></div>`;
+    }).join("")}
+    <small class="muted">${missing} discovered but not installed${counts.discovery_unknown ? ` &middot; ${counts.discovery_unknown} with unknown discovery` : ""}</small>
+    ${counts.installed ? '<strong class="small">Quality of installed items</strong>' : ""}
+    ${gradeChart(counts)}</div>`;
+}
+
 function performance(title, field, runs) {
+  const groups = new Map();
+  const legacy = [];
+  for (const run of runs) {
+    if (!Number.isFinite(run.installation_score)) continue;
+    const counts = run.event_counts;
+    if (counts?.discovered == null) {
+      legacy.push(run);
+      continue;
+    }
+    const name = run[field];
+    const row = groups.get(name) || { name, runs: 0, counts: {} };
+    row.runs++;
+    for (const key of ["expected", "discovered", "installed", "discovery_unknown", ...grades]) {
+      row.counts[key] = (row.counts[key] || 0) + (counts[key] ?? 0);
+    }
+    groups.set(name, row);
+  }
+  const rows = [...groups.values()].sort((a,b) => a.name.localeCompare(b.name));
+  return `<section class="card"><h2>${escape(title)}</h2>
+    ${rows.map(row => `<div class="rating"><strong>${escape(row.name)}</strong>
+      <small>${row.runs} evaluated ${row.runs === 1 ? "run" : "runs"} &middot; includes browser pixel</small>
+      ${stageChart(row.counts)}</div>`).join("") || '<p class="muted small">Evaluate a run with the new rubric to see all stages.</p>'}
+    ${legacy.length ? `<details><summary>Earlier scoring &middot; ${legacy.length} runs</summary>${legacyPerformance(title, field, legacy)}</details>` : ""}
+  </section>`;
+}
+
+function legacyPerformance(title, field, runs) {
   const groups = new Map();
   for (const run of runs) {
     if (!Number.isFinite(run.installation_score)) continue;
@@ -287,6 +343,18 @@ function findingsList(findings) {
 
 function eventScorecard(result) {
   if (!result.event_counts) return findingsList(result.checks);
+  if (result.rubric_version >= 7) {
+    return `<div class="table-wrap"><table><thead><tr><th>Expected event</th><th>Discovered</th><th>Installed</th><th>Correctness</th></tr></thead>
+      <tbody>${result.checks.map(item => {
+        const gate = item.discovered === null ? "Discovery unknown" : "CLI did not discover this item";
+        return `<tr><th>${escape(item.event)}</th><td>${item.discovered === null ? "Unknown" : item.discovered ? "Yes" : "No"}</td>
+          <td>${item.installed ? "Yes" : "No"}</td><td>${item.installed ? pill(item.verdict) : "&mdash;"}
+          ${!item.installed && item.observed_verdict && item.observed_verdict !== "not_installed" ? `<div class="small">${gate}. No credit. Observed: ${escape(statusNames[item.observed_verdict])}</div>` : ""}
+          <details><summary>Evidence</summary><p>${escape(item.reason)}</p><small>${escape(item.evidence)}</small></details></td></tr>`;
+      }).join("")}</tbody></table></div>
+      <h3>Unexpected events (${result.unexpected_events.length})</h3>${result.unexpected_events.map(item =>
+        `<p><strong>${escape(item.event)}</strong> · ${escape(item.evidence)}</p>`).join("")}`;
+  }
   const rows = new Map();
   for (const item of result.checks) {
     if (!rows.has(item.event)) rows.set(item.event, {});
@@ -335,7 +403,7 @@ function discoveryCard(run, entry, command, output) {
   const absent = [...scanned.values()].filter(item => item.status === "absent").length;
   const edited = new Set(list(install?.edits).filter(edit => edit?.kind !== "pixel" && typeof edit?.event === "string").map(edit => edit.event));
   const expected = new Set(run.discovery.expected);
-  const checks = new Map(list(run.result?.checks).filter(check => check.id?.endsWith(".installed")).map(check => [check.event, check.verdict]));
+  const checks = new Map(list(run.result?.checks).filter(check => check.id?.endsWith(".installed") || check.id?.endsWith(".grade")).map(check => [check.event, check.id.endsWith(".grade") ? check.installed : check.verdict]));
   const extras = new Set(list(run.result?.unexpected_events).map(item => item.event));
   const events = new Set([...scanned.keys(), ...names, ...expected, ...edited, ...extras]);
   events.delete("Browser pixel");
@@ -352,7 +420,7 @@ function discoveryCard(run, entry, command, output) {
       const item = scanned.get(name);
       const locations = list(item?.locations);
       const verdict = checks.get(name);
-      const final = verdict ? pill(verdict) : extras.has(name) ? "Installed (extra)" : run.result ? "Not assessed" : "Not evaluated";
+      const final = typeof verdict === "boolean" ? (verdict ? "Yes" : "No") : verdict ? pill(verdict) : extras.has(name) ? "Installed (extra)" : run.result ? "Not assessed" : "Not evaluated";
       return `<tr><td>${escape(name)}</td><td>${expected.has(name) ? "Yes" : "No"}</td>
         <td>${escape(item?.status || "Not scanned")}${install?.written && edited.has(name) ? " · CLI edit" : ""}</td>
         <td>${escape(item?.confidence ?? "—")}</td>
@@ -471,10 +539,11 @@ function runDetail(run) {
         ${deleteButton(run)}
         ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
       </div>
-      <div class="scores">
+      ${result.event_counts?.discovered != null ? stageChart(result.event_counts) : `      <div class="scores">
         <div class="score"><span class="muted small">Events installed</span><strong>${result.event_counts ? `${result.event_counts.installed}/${result.event_counts.expected}` : score(run.installation_score)}</strong></div>
         ${result.event_counts ? `<div class="score"><span class="muted small">Installed correctly</span><strong>${result.event_counts.correct}/${result.event_counts.expected}</strong></div>` : ""}
       </div>
+`}
       ${run.error ? `<p class="error">${escape(run.error)}</p>` : ""}
       ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
     </div>

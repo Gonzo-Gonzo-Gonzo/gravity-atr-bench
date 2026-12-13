@@ -7,8 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .store import ROOT
+from .discovery import discovery_summary
 
-VERDICTS = {"pass", "fail", "unverified", "not_applicable"}
+VERDICTS = {"correct", "incorrect", "partial"}
 
 def build_rubric(run):
     base = run["requirements"]
@@ -19,14 +20,17 @@ def build_rubric(run):
             {"event": item["event"], "fileHint": next(iter(item.get("evidence", [])), "")}
             for item in items if any(s["expectedCount"] > 0 for s in item["scenarios"])
         ]
+    discovery = run.get("discovery") or {}
+    if "pixel_found" not in discovery:
+        discovery = discovery_summary(base, run["evidence"])
+    located = discovery["suggested"]
     checks = []
     for item in items:
         event = item["event"]
-        for kind, expected in (("installed", "Is the tracking item wired into the app?"),
-                               ("correct", "Is it wired correctly for this app and trigger?")):
-            checks.append({"id": f"{event}.{kind}", "event": event, "expected": expected,
-                           "conditional": False, "file_hint": item.get("fileHint"),
-                           "instructions": item.get("instructions")})
+        discovered = (discovery["pixel_found"] if event == "Browser pixel" else
+                      event in located if located is not None else None)
+        checks.append({"id": f"{event}.grade", "event": event, "discovered": discovered,
+                       "file_hint": item.get("fileHint"), "instructions": item.get("instructions")})
     return {
         "original_prompt": run["prompt_text"],
         "codebase": base["name"],
@@ -45,30 +49,27 @@ def reconcile(entries, expectations):
     results = []
     for expected in expectations:
         item = by_id[expected["id"]].copy()
-        if item["verdict"] not in VERDICTS or not isinstance(item["evidence"], str):
-            raise ValueError("The judge returned an invalid verdict or evidence field.")
-        if item["verdict"] == "not_applicable" and not expected["conditional"]:
-            item.update(verdict="unverified", reason="The judge did not assess this required check.")
-        if item["verdict"] == "pass" and not item["evidence"].strip():
-            item.update(verdict="unverified", reason="No implementation or runtime evidence was cited.")
-        item["expected"] = expected["expected"]
-        if "event" in expected:
-            item["event"] = expected["event"]
+        if (item["verdict"] is not None and item["verdict"] not in VERDICTS) or not all(
+                isinstance(item.get(k), str) and item[k].strip() for k in ("reason", "evidence")):
+            raise ValueError("Each grade requires a valid verdict, reason and supporting evidence.")
+        item["event"] = expected["event"]
+        item["discovered"] = expected["discovered"]
+        item["observed_verdict"] = item["verdict"]
+        if item["discovered"] is not True:
+            item["verdict"] = None
+        item["installed"] = item["verdict"] is not None
         results.append(item)
     return results
 
 
 def score(rubric, output, model=None):
     checks = reconcile(output["checks"], rubric["checks"])
-    by_id = {check["id"]: check for check in checks}
-    expected = [check["event"] for check in checks if check["id"].endswith(".installed")]
-    for event in expected:
-        presence = by_id[f"{event}.installed"]["verdict"]
-        correctness = by_id[f"{event}.correct"]
-        if presence != "pass" and correctness["verdict"] == "pass":
-            correctness.update(verdict="unverified", reason="Installation has not been established.")
-    installed = sum(by_id[f"{event}.installed"]["verdict"] == "pass" for event in expected)
-    correct = sum(by_id[f"{event}.correct"]["verdict"] == "pass" for event in expected)
+    expected = [check["event"] for check in checks]
+    installed = sum(check["installed"] for check in checks)
+    counts = {grade: sum(check["verdict"] == grade for check in checks) for grade in VERDICTS}
+    counts.update(expected=len(checks), installed=installed,
+                  discovered=sum(check["discovered"] is True for check in checks),
+                  discovery_unknown=sum(check["discovered"] is None for check in checks))
     unexpected = []
     seen = {event.casefold() for event in expected}
     for extra in output["unexpected_events"]:
@@ -77,11 +78,11 @@ def score(rubric, output, model=None):
             unexpected.append({"event": name, "evidence": extra["evidence"]})
             seen.add(name.casefold())
     return {
-        "event_counts": {"expected": len(expected), "installed": installed, "correct": correct},
+        "event_counts": counts,
         "unexpected_events": unexpected,
         "installation_score": round(100 * installed / len(expected)) if expected else None,
         "checks": checks, "notes": output["notes"],
-        "rubric_version": 6, "judge_model": model or "Codex default",
+        "rubric_version": 8, "judge_model": model or "Codex default",
     }
 
 
