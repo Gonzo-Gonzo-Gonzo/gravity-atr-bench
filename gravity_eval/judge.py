@@ -7,7 +7,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .store import ROOT
-from .discovery import discovery_summary
 
 VERDICTS = {"correct", "incorrect", "partial"}
 
@@ -20,16 +19,10 @@ def build_rubric(run):
             {"event": item["event"], "fileHint": next(iter(item.get("evidence", [])), "")}
             for item in items if any(s["expectedCount"] > 0 for s in item["scenarios"])
         ]
-    discovery = run.get("discovery") or {}
-    if "pixel_found" not in discovery:
-        discovery = discovery_summary(base, run["evidence"])
-    located = discovery["suggested"]
     checks = []
     for item in items:
         event = item["event"]
-        discovered = (discovery["pixel_found"] if event == "Browser pixel" else
-                      event in located if located is not None else None)
-        checks.append({"id": f"{event}.grade", "event": event, "discovered": discovered,
+        checks.append({"id": f"{event}.grade", "event": event,
                        "file_hint": item.get("fileHint"), "instructions": item.get("instructions")})
     return {
         "original_prompt": run["prompt_text"],
@@ -53,10 +46,8 @@ def reconcile(entries, expectations):
                 isinstance(item.get(k), str) and item[k].strip() for k in ("reason", "evidence")):
             raise ValueError("Each grade requires a valid verdict, reason and supporting evidence.")
         item["event"] = expected["event"]
-        item["discovered"] = expected["discovered"]
-        item["observed_verdict"] = item["verdict"]
-        if item["discovered"] is not True:
-            item["verdict"] = None
+        if item["discovered"] is not None and not isinstance(item["discovered"], bool):
+            raise ValueError("Discovery must be true, false, or null.")
         item["installed"] = item["verdict"] is not None
         results.append(item)
     return results
@@ -82,7 +73,7 @@ def score(rubric, output, model=None):
         "unexpected_events": unexpected,
         "installation_score": round(100 * installed / len(expected)) if expected else None,
         "checks": checks, "notes": output["notes"],
-        "rubric_version": 8, "judge_model": model or "Codex default",
+        "rubric_version": 9, "judge_model": model or "Codex default",
     }
 
 

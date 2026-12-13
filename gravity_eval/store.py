@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from .snapshots import snapshot
 from .discovery import discovery_summary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,6 +220,7 @@ class Store:
     def save_input(self, prompt_id, version, parent_id=None, *, prompt_text=None, revision_comment=None):
         if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
             raise ValueError("Enter an exact CLI version.")
+        snapshot(version)
         with self.connection() as db:
             if prompt_text is not None:
                 parent = db.execute("""SELECT p.* FROM inputs i JOIN prompts p ON p.id = i.prompt_id
@@ -255,7 +257,8 @@ class Store:
                 raise LookupError("Prompt does not exist.")
             template = prompt["text"]
             if version:
-                package = "@gravity-ai/tracking@" + version
+                snapshot(version)
+                package = f"@gravity-ai/tracking@{version}"
                 template = re.sub(r"@gravity-ai/tracking(?:@[\w.+~-]+)?(?![\w/-])", package, template)
                 template = f"Use the exact Gravity CLI package {package} for all Gravity commands.\n\n{template}"
             prompt_text = template.replace("{{platform}}", codebase["platform"]).replace(

@@ -7,6 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from .snapshots import versions
 from .judge import evaluate
 from .store import ROOT, Store
 
@@ -104,8 +105,8 @@ class Application:
 def simulate(run):
     from .gauge import simulate as simulate_with_gauge
     from .isolation import GATEWAY_URL, PIXEL_ID, PIXEL_SCRIPT_URL, fixture_for
-    fixture = fixture_for(advertiser=run["advertiser"])
-    evidence = simulate_with_gauge(run["id"], run["prompt_text"], run["requirements"], run["agent"], run["model"], fixture)
+    fixture = fixture_for(run["advertiser"], "0.1.0" if run["cli_version"] == "0.1.0" else None)
+    evidence = simulate_with_gauge(run["id"], run["prompt_text"], run["requirements"], run["agent"], run["model"], fixture, run["cli_version"])
     evidence["fixture_context"] = {
         "advertiser": run["advertiser"], "pixel_id": PIXEL_ID,
         "pixel_script_url": PIXEL_SCRIPT_URL, "gateway_url": GATEWAY_URL,
@@ -137,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
                 if path in STATIC:
                     name, content_type = STATIC[path]
                     return self.send_content((ROOT / "web" / name).read_bytes(), content_type)
+                if path == "/api/cli-versions":
+                    return self.respond(versions())
                 if path == "/api/catalog":
                     return self.respond(app.catalog)
                 if path == "/api/inputs":

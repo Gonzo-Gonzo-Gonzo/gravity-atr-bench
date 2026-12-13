@@ -795,8 +795,9 @@ async function refresh() {
   const { page, id } = route();
   const detailPath = page === "runs" && id && /^[a-zA-Z0-9_-]+$/.test(id) ? `/api/runs/${id}` : null;
   try {
-    const [catalogData, inputs, prompts, runs, detail] = await Promise.all([
+    const [catalogData, cliVersions, inputs, prompts, runs, detail] = await Promise.all([
       state.loaded ? state.catalog : api("/api/catalog"),
+      api("/api/cli-versions"),
       api("/api/inputs"),
       api("/api/prompts"),
       api(page === "progress" ? "/api/progress" : "/api/runs"),
@@ -812,7 +813,7 @@ async function refresh() {
         }
       }
     }
-    Object.assign(state, { catalog: catalogData, inputs, prompts, runs, detail, loaded: true });
+    Object.assign(state, { catalog: catalogData, cliVersions, inputs, prompts, runs, detail, loaded: true });
     render();
   } catch (error) {
     if (request !== refreshCount) return;
@@ -839,7 +840,7 @@ function showEditor(title, fields, submitLabel, action) {
 }
 
 function inputPicker() {
-  const versions = [...new Set(["0.1.1", ...state.inputs.map(i => i.cli_version)])];
+  const versions = state.cliVersions;
   const carousel = (label, name, options, selected) => `<label>${label}</label><div class="input-carousel">
     <button type="button" data-action="cycle" data-id="-1" aria-label="Previous ${label}">‹</button>
     <select aria-label="${label}" name="${name}">${selectOptions(options, selected)}</select>
@@ -867,7 +868,7 @@ document.addEventListener("change", event => {
 });
 
 function editInputRevision(parent) {
-  const versions = [...new Set([parent.cli_version, "0.1.1", ...state.inputs.map(input => input.cli_version)])];
+  const versions = state.cliVersions;
   showEditor(`Create revision of Input #${parent.id}`, `
     <label>Prompt<textarea name="prompt_text" required maxlength="30000" rows="11" aria-describedby="prompt-variables" autofocus>${escape(parent.text)}</textarea></label>
     <p class="muted small" id="prompt-variables">Use <code>{{advertiser}}</code> and <code>{{platform}}</code> for values supplied at run time.</p>

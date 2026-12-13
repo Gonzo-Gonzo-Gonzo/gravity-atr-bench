@@ -22,15 +22,18 @@ def response(url, body=None, status=200):
     }
 
 
-def fixture_for(advertiser: str) -> dict:
+def fixture_for(advertiser: str, cli_version=None) -> dict:
     """Supply the CLI and pixel endpoints used by setup. Every miss is local."""
+    if cli_version not in (None, "0.1.0", "0.1.1", "0.1.2"):
+        raise ValueError(f"No website fixture contract for CLI {cli_version}.")
+    status = {"eligible": True} if cli_version == "0.1.0" else {"local_agent_supported": True}
     pages = []
     for host in INSTALLER_HOSTS:
         base = f"https://{host}"
         pages.extend([
             response(f"{base}/installer/account", {"id": "fixture-advertiser", "name": advertiser}),
-            response(f"{base}/installer/status?integration=pixel", {"local_agent_supported": True}),
-            response(f"{base}/installer/status?integration=capi", {"local_agent_supported": True}),
+            response(f"{base}/installer/status?integration=pixel", status),
+            response(f"{base}/installer/status?integration=capi", status),
             response(f"{base}/installer/agent-config?surface=website", {
                 "pixel_id": PIXEL_ID,
                 "pixel_script_url": PIXEL_SCRIPT_URL,
@@ -74,6 +77,6 @@ def gateway_image_id() -> str:
         timeout=20,
     )
     image_id, _, contract = result.stdout.strip().partition(" ")
-    if result.returncode or not image_id.startswith("sha256:") or contract != "1":
+    if result.returncode or not image_id.startswith("sha256:") or contract != "2":
         raise RuntimeError(f"Build the Gravity gateway with docker build -t {GATEWAY_IMAGE} -f Dockerfile.gateway .")
     return image_id

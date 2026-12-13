@@ -27,7 +27,8 @@ def evidence(_run):
 def judge_output(rubric):
     return {
         "checks": [
-            {"id": check["id"], "verdict": "correct", "evidence": "fixtures/app.js:handler", "reason": "Verified."}
+            {"id": check["id"], "discovered": True, "verdict": "correct",
+             "evidence": "fixtures/app.js:handler", "reason": "Verified."}
             for check in rubric["checks"]
         ],
         "notes": "Synthetic test.",
@@ -113,22 +114,25 @@ class ApplicationTest(unittest.TestCase):
         output = judge_output(rubric)
         for check, grade in zip(output["checks"], ["correct", "partial", "incorrect", "correct", None]):
             check["verdict"] = grade
+        output["checks"][3]["discovered"] = False
         output["unexpected_events"] = [{"event": "Contact", "evidence": "contact.py:submit"}]
         result = score(rubric, output)
-        self.assertEqual(result["installation_score"], 60)
+        self.assertEqual(result["installation_score"], 80)
         self.assertEqual(result["event_counts"], dict(expected=5, discovered=4, discovery_unknown=0,
-                         installed=3, correct=1, incorrect=1, partial=1))
-        self.assertIsNone(result["checks"][3]["verdict"])
+                         installed=4, correct=2, incorrect=1, partial=1))
         self.assertIsNone(result["checks"][4]["verdict"])
         self.assertTrue(result["checks"][4]["discovered"])
         self.assertFalse(result["checks"][4]["installed"])
-        self.assertEqual(result["checks"][3]["observed_verdict"], "correct")
-        self.assertFalse(result["checks"][3]["installed"])
+        self.assertEqual(result["checks"][3]["verdict"], "correct")
+        self.assertTrue(result["checks"][3]["installed"])
         self.assertEqual(result["unexpected_events"][0]["event"], "Contact")
 
     def test_missing_discovery(self):
         rubric = build_rubric({"prompt_text": "", "requirements": self.app.catalog[0], "evidence": {}})
-        result = score(rubric, judge_output(rubric))
+        output = judge_output(rubric)
+        for check in output["checks"]:
+            check.update(discovered=None, verdict=None)
+        result = score(rubric, output)
         self.assertEqual(result["event_counts"]["discovery_unknown"], 5)
         self.assertEqual(result["installation_score"], 0)
 
@@ -145,7 +149,7 @@ class ApplicationTest(unittest.TestCase):
         self.assertTrue(folder.exists())
         self.store.save_evidence(run_id, evidence(None))
         self.store.save_evaluation(run_id, self.annotate(self.store.run(run_id), "test"))
-        self.assertEqual(self.store.prompts()[0]["overall_score"], 80)
+        self.assertEqual(self.store.prompts()[0]["overall_score"], 100)
         self.store.delete_run(run_id)
         self.assertFalse(folder.exists())
         self.assertIsNone(self.store.prompts()[0]["overall_score"])

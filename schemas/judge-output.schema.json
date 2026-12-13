@@ -16,6 +16,7 @@
         "additionalProperties": false,
         "required": [
           "id",
+          "discovered",
           "verdict",
           "reason",
           "evidence"
@@ -24,6 +25,10 @@
           "id": {
             "type": "string",
             "description": "Exact check ID from the supplied rubric."
+          },
+          "discovered": {
+            "type": ["boolean", "null"],
+            "description": "Whether the process identified the event as a candidate for installation, or null if evidence is insufficient."
           },
           "verdict": {
             "type": [
