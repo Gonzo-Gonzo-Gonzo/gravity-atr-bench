@@ -306,22 +306,50 @@ function repoLink(codebase, tail = "") {
   return "";
 }
 
+const catalogueFilters = [
+  ["businessCategory", "Business category"],
+  ["framework", "Framework"],
+  ["complexity", "Complexity"],
+  ["benchmarkCategory", "Benchmark category"],
+  ["repositoryOrigin", "Repository origin"],
+];
+const catalogueSelection = {};
+
 function catalog() {
-  return heading("Codebases", "Inspect each pinned project’s expected conversions and the source files behind them.") +
-    `<div class="catalog-grid">${state.catalog.map((base) => {
+  const matches = state.catalog.filter((base) => catalogueFilters.every(([field]) => {
+    const selected = catalogueSelection[field];
+    return !selected || base[field]?.toLowerCase() === selected;
+  }));
+  const filters = catalogueFilters.map(([field, label]) => {
+    const values = new Map(state.catalog.flatMap((base) =>
+      base[field] ? [[base[field].toLowerCase(), base[field]]] : []));
+    const options = [...values].sort(([, left], [, right]) => left.localeCompare(right));
+    return `<label>${label}<select id="catalogue-${field}" data-catalogue-filter="${field}">
+      ${selectOptions([["", "All"], ...options], catalogueSelection[field])}
+    </select></label>`;
+  }).join("");
+  const cards = matches.map((base) => {
       const repo = repoLink(base, `/tree/${encodeURIComponent(base.repoRef)}`);
+      const metadata = [base.businessCategory, base.framework || base.platform, base.complexity, base.benchmarkCategory]
+        .filter(Boolean).map(escape).join(" · ");
       return `<article class="card">
         <div class="card-header"><div><h2>${escape(base.name)}</h2>
-          ${base.platform ? `<span class="muted small">${escape(base.platform)} · </span>` : ""}
-          ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}</div>
-          ${button("Run test", "run-codebase", base.name)}</div>
+          <div class="muted small">${metadata}</div>
+          ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}
+          ${base.repoPath ? `<div class="small mono catalogue-source" title="${escape(base.repoRef)}">${escape(base.repoPath)} · ${escape(base.repoRef.slice(0, 8))}</div>` : ""}</div>
+          ${base.repoPath ? '<span class="muted small">Review only</span>' : button("Run test", "run-codebase", base.name)}</div>
         <h3>Expected events</h3>
         <ul class="summary-list">${base.eventRequirements.map(({event, fileHint, instructions}) => {
           const file = fileHint && repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${fileHint.split("/").map(encodeURIComponent).join("/")}`);
-          return `<li><strong>${escape(event)}</strong>${file ? `<div class="small"><a href="${file}">${escape(fileHint)}</a></div>` : ""}${instructions ? `<div class="small">${escape(instructions)}</div>` : ""}</li>`;
+          const hint = file ? `<a href="${file}">${escape(fileHint)}</a>` : escape(fileHint);
+          return `<li><strong>${escape(event)}</strong>${hint ? `<div class="small catalogue-source">${hint}</div>` : ""}${instructions ? `<div class="small">${escape(instructions)}</div>` : ""}</li>`;
         }).join("")}</ul>
       </article>`;
-    }).join("")}</div>`;
+    }).join("");
+  return heading("Codebases", "Inspect each pinned project’s expected conversions and the source files behind them.") +
+    `<div class="catalogue-filters">${filters}</div>
+      <p class="muted small catalogue-count">${matches.length} of ${state.catalog.length} codebases</p>
+      ${cards ? `<div class="catalog-grid">${cards}</div>` : empty("No matching codebases", "Change the catalogue filters to see more results.")}`;
 }
 
 function findingsList(findings) {
@@ -651,10 +679,11 @@ function startRun(promptId, codebaseName) {
     editPrompt();
     return;
   }
+  const runnable = state.catalog.filter((base) => !base.repoPath);
   showEditor("New test run", `
     <label>Prompt<select name="prompt_id" required autofocus>${selectOptions(state.prompts.map((p) => [p.id, p.name]), promptId)}</select></label>
     <fieldset><legend>Codebases</legend><div class="choices">
-      ${state.catalog.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
+      ${runnable.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
         ${base.name === codebaseName || !codebaseName && index === 0 ? "checked" : ""}> ${escape(base.name)}</label>`).join("")}
     </div></fieldset>
     <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
@@ -714,6 +743,12 @@ $("#editor-form").addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  const catalogueField = event.target.dataset.catalogueFilter;
+  if (catalogueField) {
+    catalogueSelection[catalogueField] = event.target.value;
+    render();
+    document.getElementById(event.target.id)?.focus({ preventScroll: true });
+  }
   if (event.target.id === "discovery-group") {
     discoveryGroup = event.target.value;
     render();
