@@ -143,6 +143,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(app.store.prompts())
                 if path == "/api/runs":
                     return self.respond(app.store.runs())
+                if path == "/api/progress":
+                    return self.respond(app.store.runs(include_effort=True))
                 if match := re.fullmatch(r"/api/runs/(\d+)", path):
                     return self.respond(app.store.run(identifier(int(match[1]))))
             elif self.command == "DELETE":

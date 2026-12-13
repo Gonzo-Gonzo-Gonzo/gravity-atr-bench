@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { catalog: [], prompts: [], runs: [], detail: null, promptFilter: "", loaded: false };
-const pages = { overview: "Overview", prompts: "Prompts", codebases: "Codebases", runs: "Test runs" };
+const state = { catalog: [], prompts: [], runs: [], detail: null, progressRuns: null, promptFilter: "", loaded: false };
+const pages = { overview: "Overview", prompts: "Prompts", progress: "Progress", codebases: "Codebases", runs: "Test runs" };
 const activeStatuses = new Set(["queued", "running", "evaluating"]);
 const statusNames = {
   queued: "Queued",
@@ -283,6 +283,145 @@ function overview() {
 
 function revisionLabel(prompt) {
   return `${prompt.name} · v${prompt.revision} (#${prompt.id})`;
+}
+
+const progressMetrics = {
+  correctInstallation: { label: "Correct installation", unit: "%", numerator: "correct", denominator: "expected" },
+  discovered: { label: "Event discovery", unit: "%", denominator: "expected" },
+  installed: { label: "Event installed", unit: "%", numerator: "installed", denominator: "expected" },
+  correct: { label: "Correct", unit: "%", numerator: "correct", denominator: "installed" },
+  partial: { label: "Partial", unit: "%", numerator: "partial", denominator: "installed" },
+  incorrect: { label: "Incorrect", unit: "%", numerator: "incorrect", denominator: "installed" },
+  missing: { label: "Not installed", unit: "%", numerator: "missing", denominator: "expected" },
+  steps: { label: "Steps to completion", unit: "count" },
+  install_seconds: { label: "Install time", unit: "s" },
+  verbosity: { label: "Verbosity", unit: "count" },
+  tool_calls: { label: "Tool calls", unit: "count" },
+  file_changes: { label: "File changes", unit: "count" },
+};
+const progressSelection = { metric: "correctInstallation", model: new Set(), codebase: new Set() };
+const branchColors = ["#007e78", "#8148c7", "#b84a21", "#255dcc", "#a83271", "#60782a", "#975b15", "#416b91"];
+
+function progressSample(run, key, metric) {
+  if (!metric.denominator) return [run.effort?.[key], 1];
+  if (key === "discovered") {
+    const discovery = run.discovery;
+    if (!Array.isArray(discovery?.suggested) || !Array.isArray(discovery.expected)) return [];
+    const suggested = new Set(discovery.suggested);
+    return [discovery.expected.filter(event => suggested.has(event)).length, discovery.expected.length];
+  }
+  const counts = run.event_counts;
+  if (!counts) return [];
+  const numerator = key === "missing" && Number.isFinite(counts.installed)
+    ? counts.expected - counts.installed : counts[metric.numerator];
+  return [numerator, counts[metric.denominator]];
+}
+
+function progressPoints(runs, key, metric) {
+  const totals = new Map();
+  for (const run of runs) {
+    if (["model", "codebase"].some(field => progressSelection[field].size && !progressSelection[field].has(run[field]))) continue;
+    const [value, weight] = progressSample(run, key, metric);
+    if (!Number.isFinite(value) || !Number.isFinite(weight) || weight <= 0) continue;
+    const promptKey = `${run.prompt_id}:${run.prompt_revision}`;
+    const total = totals.get(promptKey) || { sum: 0, weight: 0, runs: 0 };
+    total.sum += value;
+    total.weight += weight;
+    total.runs++;
+    totals.set(promptKey, total);
+  }
+
+  const prompts = [...state.prompts].sort((a, b) => a.id - b.id);
+  const byId = new Map();
+  let nextColor = 0;
+  for (const prompt of prompts) {
+    const parent = byId.get(prompt.parent_id);
+    const continuesBranch = parent?.children === 0;
+    if (parent) parent.children++;
+    const colorIndex = continuesBranch ? parent.colorIndex : nextColor++;
+    const color = branchColors[colorIndex] ?? `hsl(${(colorIndex * 137.508) % 360} 58% 34%)`;
+    const total = totals.get(`${prompt.id}:${prompt.revision}`);
+    const value = total ? total.sum / total.weight * (metric.denominator ? 100 : 1) : null;
+    byId.set(prompt.id, { prompt, parent, color, colorIndex, value, runs: total?.runs, children: 0 });
+  }
+  return [...byId.values()];
+}
+
+function progressFilter(runs, field, label) {
+  const values = [...new Set(runs.map(run => run[field]))].sort();
+  const selected = progressSelection[field];
+  return `<details class="progress-filter" name="progress-filters" data-progress-filter="${field}">
+    <summary>${label} · ${selected.size ? `${selected.size} selected` : "All"}</summary>
+    <div class="progress-options">${values.map((value, index) => `<label>
+      <input id="progress-${field}-${index}" type="checkbox" data-progress-field="${field}"
+        value="${escape(value)}" ${selected.has(value) ? "checked" : ""}> ${escape(value)}
+    </label>`).join("") || '<p class="small muted">No test runs yet.</p>'}</div>
+  </details>`;
+}
+
+function progressChart(points, metric) {
+  const measured = points.filter(point => point.value !== null);
+  if (!measured.length) return empty("No measurements for this selection", "Choose another metric or adjust the filters.");
+
+  const width = Math.max(690, 104 + points.length * 66);
+  const plot = { left: 72, right: width - 32, top: 42, bottom: 328 };
+  const maximum = measured.reduce((max, point) => Math.max(max, point.value), 0);
+  const magnitude = 10 ** Math.floor(Math.log10(maximum / 5 || 1));
+  const step = metric.unit === "%" ? 20 : Math.max(1, Math.ceil(maximum / (5 * magnitude)) * magnitude);
+  const format = value => `${Number(value.toFixed(1))}${metric.unit === "%" ? "%" : metric.unit === "s" ? " s" : ""}`;
+  for (const [index, point] of points.entries()) {
+    point.x = plot.left + (plot.right - plot.left) * (index + 0.5) / points.length;
+    point.y = plot.bottom - (plot.bottom - plot.top) * point.value / (step * 5);
+  }
+
+  return `<div class="progress-plot" tabindex="0" role="region" aria-label="Scrollable revision chart">
+    <svg width="${width}" height="390" viewBox="0 0 ${width} 390" role="img" aria-labelledby="progress-chart-title">
+      <title id="progress-chart-title">${metric.label} by prompt revision. Values are also listed below.</title>
+      <text x="${plot.left}" y="22" class="progress-axis-title">${metric.label} (${metric.unit})</text>
+      ${Array.from({ length: 6 }, (_, index) => {
+        const y = plot.bottom - (plot.bottom - plot.top) * index / 5;
+        return `<line class="progress-gridline" x1="${plot.left}" x2="${plot.right}" y1="${y}" y2="${y}"/>
+          <text x="${plot.left - 10}" y="${y + 4}" text-anchor="end">${format(index * step)}</text>`;
+      }).join("")}
+      ${points.map(({ x, prompt }) => `<line class="progress-gridline" x1="${x}" x2="${x}" y1="${plot.top}" y2="${plot.bottom}"/>
+        <text x="${x}" y="${plot.bottom + 22}" text-anchor="middle">#${escape(prompt.id)}</text>`).join("")}
+      ${measured.filter(({ parent }) => parent && parent.value !== null).map(({ parent, x, y, color }) =>
+        `<line x1="${parent.x}" y1="${parent.y}" x2="${x}" y2="${y}" stroke="${color}" stroke-width="2.5"/>`).join("")}
+      ${measured.map(({ prompt, x, y, value, runs, color }) => `<circle cx="${x}" cy="${y}" r="5" fill="${color}" stroke="white" stroke-width="1.5">
+        <title>${escape(revisionLabel(prompt))} · ${format(value)} · ${runs} ${runs === 1 ? "run" : "runs"}</title></circle>`).join("")}
+      <text x="${(plot.left + plot.right) / 2}" y="378" text-anchor="middle" class="progress-axis-title">Prompt revisions in creation order</text>
+    </svg>
+  </div>
+  <details class="progress-values"><summary>Chart values</summary>
+    <div class="progress-table"><table>
+      <thead><tr><th>Prompt revision</th><th>Parent</th><th>${metric.label}</th><th>Runs</th></tr></thead>
+      <tbody>${measured.map(({ prompt, parent, color, value, runs }) => `<tr>
+        <td><span class="progress-swatch" style="background:${color}"></span>${escape(revisionLabel(prompt))}</td>
+        <td>${parent ? `#${escape(parent.prompt.id)}` : "—"}</td><td>${format(value)}</td><td>${runs}</td>
+      </tr>`).join("")}</tbody>
+    </table></div>
+  </details>`;
+}
+
+function progressPage() {
+  const title = heading("Progress", "Compare evaluation results across prompt revisions.");
+  if (!state.progressRuns) return title + '<p class="muted loading">Loading evaluation progress…</p>';
+  const runs = state.progressRuns;
+  const key = progressSelection.metric;
+  const metric = progressMetrics[key];
+  const options = Object.entries(progressMetrics).map(([value, item]) => [
+    value, `${item.label}${value === "verbosity" ? " (coming soon)" : ` (${item.unit})`}`,
+  ]);
+  return title + `<section class="card progress-card">
+    <div class="progress-controls">
+      <label class="filter">Y-axis metric <select id="progress-metric">${selectOptions(options, key)}</select></label>
+      ${progressFilter(runs, "model", "Models")}
+      ${progressFilter(runs, "codebase", "Codebases")}
+    </div>
+    ${key === "verbosity" ? empty("Verbosity is coming soon", "The evaluation harness does not record this metric yet.")
+      : progressChart(progressPoints(runs, key, metric), metric)}
+    ${key === "steps" ? '<p class="muted small progress-note">Fewer steps is better.</p>' : ""}
+  </section>`;
 }
 
 function promptList() {
@@ -619,18 +758,32 @@ function render() {
   if (!state.loaded) return;
   let markup;
   if (page === "prompts") markup = promptList();
+  else if (page === "progress") markup = progressPage();
   else if (page === "codebases") markup = catalog();
   else if (page === "runs") markup = id
     ? runDetail(String(state.detail?.id) === id ? state.detail : null)
     : heading("Test runs", "Review simulation status and installation evidence.") + runTable(state.runs);
   else markup = overview();
   if (markup !== lastMarkup) {
-    const focusedFilter = document.activeElement?.id === "score-filter";
+    const focusedId = document.activeElement?.id;
     const graphScroll = $(".prompt-graph")?.scrollLeft ?? 0;
+    const plotScroll = $(".progress-plot")?.scrollLeft ?? 0;
+    const openProgressFilters = [...document.querySelectorAll("[data-progress-filter][open]")]
+      .map(filter => filter.dataset.progressFilter);
+    const valuesOpen = $(".progress-values")?.open;
     $("#page").innerHTML = markup;
     const graph = $(".prompt-graph");
     if (graph) graph.scrollLeft = graphScroll;
-    if (focusedFilter) $("#score-filter")?.focus();
+    const plot = $(".progress-plot");
+    if (plot) plot.scrollLeft = plotScroll;
+    for (const field of openProgressFilters) {
+      const filter = $(`[data-progress-filter="${field}"]`);
+      if (filter) filter.open = true;
+    }
+    if (valuesOpen && $(".progress-values")) $(".progress-values").open = true;
+    if (focusedId === "score-filter" || focusedId?.startsWith("progress-")) {
+      document.getElementById(focusedId)?.focus({ preventScroll: true });
+    }
     lastMarkup = markup;
   }
 }
@@ -645,10 +798,19 @@ async function refresh() {
     const [catalogData, prompts, runs, detail] = await Promise.all([
       state.loaded ? state.catalog : api("/api/catalog"),
       api("/api/prompts"),
-      api("/api/runs"),
+      api(page === "progress" ? "/api/progress" : "/api/runs"),
       detailPath ? api(detailPath) : null,
     ]);
     if (request !== refreshCount) return;
+    if (page === "progress") {
+      state.progressRuns = runs;
+      for (const field of ["model", "codebase"]) {
+        const available = new Set(runs.map(run => run[field]));
+        for (const value of progressSelection[field]) {
+          if (!available.has(value)) progressSelection[field].delete(value);
+        }
+      }
+    }
     Object.assign(state, { catalog: catalogData, prompts, runs, detail, loaded: true });
     render();
   } catch (error) {
@@ -832,6 +994,17 @@ $("#editor-form").addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  const progressField = event.target.dataset.progressField;
+  if (progressField) {
+    const selected = progressSelection[progressField];
+    if (event.target.checked) selected.add(event.target.value);
+    else selected.delete(event.target.value);
+    render();
+  }
+  if (event.target.id === "progress-metric") {
+    progressSelection.metric = event.target.value;
+    render();
+  }
   const catalogueField = event.target.dataset.catalogueFilter;
   if (catalogueField) {
     catalogueSelection[catalogueField] = event.target.value;
@@ -880,6 +1053,7 @@ document.addEventListener("click", (event) => {
 
 window.addEventListener("hashchange", () => {
   confirmingRun = null;
+  if (route().page !== "progress") state.progressRuns = null;
   render();
   refresh();
 });

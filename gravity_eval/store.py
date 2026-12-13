@@ -4,6 +4,7 @@ import json
 import shutil
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from .discovery import discovery_summary
@@ -62,6 +63,37 @@ EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
 EXISTS (SELECT 1 FROM json_each(result_json, '$.checks')
     WHERE json_extract(value, '$.verdict') = 'unverified') AS installation_unverified
 """
+
+
+def progress_effort(transcript, diff, outcome):
+    counts = {"steps": None, "tool_calls": None, "install_seconds": None,
+              "file_changes": None}
+    if isinstance(diff, str):
+        counts["file_changes"] = sum(line.startswith("diff --git ") for line in diff.splitlines())
+    if not transcript:
+        return counts
+
+    steps = calls = 0
+    times = []
+    for event in transcript:
+        payload = event.get("payload") or {}
+        kind = payload.get("type")
+        steps += kind in ("agent_message", "tool_call")
+        calls += kind == "tool_call"
+        timestamp = event.get("observedAt")
+        if isinstance(timestamp, str):
+            try:
+                observed = datetime.fromisoformat(timestamp)
+                if observed.tzinfo is not None:
+                    times.append(observed)
+            except ValueError:
+                pass
+    counts["tool_calls"] = calls
+    if outcome in (None, "completed"):
+        counts["steps"] = steps
+        if len(times) >= 2:
+            counts["install_seconds"] = (max(times) - min(times)).total_seconds()
+    return counts
 
 
 class Store:
@@ -212,9 +244,21 @@ class Store:
         result["discovery"] = json.loads(result.pop("discovery_json") or "null")
         return result
 
-    def runs(self):
+    def runs(self, *, include_effort=False):
+        effort_columns = """
+            , json_extract(evidence_json, '$.transcript') AS transcript_json
+            , json_extract(evidence_json, '$.diff') AS diff
+            , json_extract(evidence_json, '$.outcome') AS outcome
+        """ if include_effort else ""
         with self.connection() as db:
-            return [self._summary(row) for row in db.execute(f"SELECT {RUN_SUMMARY} FROM runs ORDER BY id DESC")]
+            runs = []
+            for row in db.execute(f"SELECT {RUN_SUMMARY} {effort_columns} FROM runs ORDER BY id DESC"):
+                summary = self._summary(row)
+                if include_effort:
+                    transcript = json.loads(summary.pop("transcript_json") or "null")
+                    summary["effort"] = progress_effort(transcript, summary.pop("diff"), summary.pop("outcome"))
+                runs.append(summary)
+            return runs
 
     def run(self, run_id):
         with self.connection() as db:
