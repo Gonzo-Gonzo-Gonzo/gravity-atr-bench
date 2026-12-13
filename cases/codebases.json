@@ -455,7 +455,7 @@
     "upstreamUrl": "https://github.com/medusajs/nextjs-starter-medusa",
     "upstreamRef": "9818886f06e493cb2249733d114d339aa216ef00",
     "repoPath": "codebase-source/nextjs-starter-medusa.bundle",
-    "repoRef": "9ee8c36867f5ced6c3b065689a0ea6ceedeb5316",
+    "repoRef": "e481c3ca3382ed18221cc76c3dca17b02cef2732",
     "repositoryOrigin": "Open source",
     "requirementsVersion": 3,
     "benchmarkCategory": "Customer application",
@@ -522,7 +522,7 @@
     "upstreamUrl": "https://github.com/thedevdojo/wave",
     "upstreamRef": "916ff2fe161132f8ac2d4c968d4fe4536aafd6df",
     "repoPath": "codebase-source/wave.bundle",
-    "repoRef": "762da05d8ad2be02dd9371274519b0a4cd479338",
+    "repoRef": "6653b2c2e792a28f5dbf11d089f9783d48e139cb",
     "repositoryOrigin": "Open source",
     "requirementsVersion": 3,
     "benchmarkCategory": "Customer application",
@@ -863,6 +863,380 @@
         "event": "CompleteRegistration",
         "fileHint": "app/controllers/registrations_controller.rb",
         "instructions": "Track after the new user has successfully saved, keyed by user ID. Exclude duplicate or invalid signup, existing-user login, course enrollment and membership changes."
+      }
+    ]
+  },
+  {
+    "name": "Clearline Cleaning Bids",
+    "repoPath": "codebase-source/clearline-bids.bundle",
+    "repoRef": "190a7751b0da9554d69b478860c11773cab94b5f",
+    "platform": "node",
+    "businessCategory": "Lead generation",
+    "framework": "Koa / PostgreSQL",
+    "programmingLanguage": "JavaScript",
+    "architecture": "Server-rendered web application with PostgreSQL",
+    "complexity": "Low",
+    "repositoryOrigin": "Custom-developed",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "server.js",
+        "instructions": "Initialize once in the HTML helper for the public estimate and acknowledgement pages. Exclude staff and the internal bid queue."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "server.js",
+        "instructions": "Track after the validated bid INSERT succeeds. Obtain and use the stored bid ID. Exclude rejected input, failed inserts, direct visits to the acknowledgement URL and staff status edits."
+      }
+    ]
+  },
+  {
+    "name": "Field School Workshops",
+    "repoPath": "codebase-source/fieldschool-enroll.bundle",
+    "repoRef": "213cc7ccc4dd8911684d5baa06cc1fe13e42eec8",
+    "platform": "netlify",
+    "businessCategory": "Booking and scheduling",
+    "framework": "Eleventy / Netlify Functions / PostgreSQL",
+    "programmingLanguage": "JavaScript",
+    "architecture": "Static site with serverless API and PostgreSQL",
+    "complexity": "Medium",
+    "repositoryOrigin": "Custom-developed",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "index.njk",
+        "instructions": "Initialize once in the public workshop listing document."
+      },
+      {
+        "event": "Schedule",
+        "fileHint": "netlify/functions/enroll.js",
+        "instructions": "Track a workshop seat only after the transaction commits the enrollment. Use the enrollment ID for deduplication. Exclude unavailable workshops, invalid details, full sessions, rollbacks and duplicate email registrations."
+      }
+    ]
+  },
+  {
+    "name": "Harbor Reading Room",
+    "repoPath": "codebase-source/harbor-members.bundle",
+    "repoRef": "983ae8d7611d81e8ab7a268a5d97c054c428e6c9",
+    "platform": "dotnet",
+    "businessCategory": "Lead generation",
+    "framework": "ASP.NET Core Razor Pages / SQLite",
+    "programmingLanguage": "C#",
+    "architecture": "Server-rendered application with SQLite",
+    "complexity": "Low",
+    "repositoryOrigin": "Custom-developed",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "Pages/Index.cshtml",
+        "instructions": "Initialize once in the public Razor waitlist page."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "Pages/Index.cshtml.cs",
+        "instructions": "Track after SaveChangesAsync commits a new waitlist interest. Use the row identity. Exclude existing emails, invalid details, save failures and the redirect confirmation GET."
+      }
+    ]
+  },
+  {
+    "analyticsProviders": [],
+    "repositoryOrigin": "Framework-based",
+    "platform": "django",
+    "name": "Ridgeway Outdoors",
+    "framework": "django",
+    "programmingLanguage": "Python",
+    "complexity": "Medium",
+    "architecture": "Django MVC and SQLite",
+    "businessCategory": "Ecommerce",
+    "paymentProvider": null,
+    "repoPath": "codebase-source/ridgeway-outdoors.bundle",
+    "repoRef": "ea677dd324c7c9522533b2011f588ac6899ad164",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "shop/templates/shop/home.html",
+        "instructions": "Initialize once in the store template, excluding Django admin."
+      },
+      {
+        "event": "AddToCart",
+        "fileHint": "shop/views.py",
+        "instructions": "Emit from the accepted add action after the session cart mutation is persisted. Exclude unavailable variants, stock or input failures, removals and renders. Deduplicate by individual accepted mutation."
+      }
+    ]
+  },
+  {
+    "name": "Civic Grants Consultation",
+    "repoPath": "codebase-source/civic-grants.bundle",
+    "repoRef": "0f1e3bf1ba5f4aadadd2d071211c7e7b88d84378",
+    "repositoryOrigin": "Custom-developed",
+    "platform": "go",
+    "businessCategory": "Lead generation",
+    "framework": "Go net/http",
+    "programmingLanguage": "Go",
+    "architecture": "Server-rendered application with local JSON persistence",
+    "complexity": "Low",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "main.go",
+        "instructions": "Initialize once in the public consultation template. Exclude the staff qualification queue and mutation responses."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "main.go",
+        "instructions": "Send after the validated new request has been atomically persisted and received an ID. Use that request ID for deduplication and exclude validation and write failures, form views and staff qualification updates."
+      }
+    ]
+  },
+  {
+    "name": "Cedar Table Reservations",
+    "repoPath": "codebase-source/cedar-table.bundle",
+    "repoRef": "faad489180a24e3911c3eb3e9d73ce890e62c774",
+    "repositoryOrigin": "Custom-developed",
+    "platform": "node",
+    "businessCategory": "Booking and scheduling",
+    "framework": "Express / PostgreSQL",
+    "programmingLanguage": "JavaScript",
+    "architecture": "Server-rendered application with PostgreSQL",
+    "complexity": "Low",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "server.js",
+        "instructions": "Initialize once in the public restaurant page and confirmation view. Exclude staff pages and prevent duplicate loading."
+      },
+      {
+        "event": "Schedule",
+        "fileHint": "server.js",
+        "instructions": "Emit after the date-and-service capacity transaction commits the new reservation. Use the stored reservation ID. Exclude validation failures, full services, rollbacks, cancellations and direct confirmation visits."
+      }
+    ]
+  },
+  {
+    "name": "Northstar Music Lessons",
+    "repoPath": "codebase-source/northstar-lessons.bundle",
+    "repoRef": "f0fc3893f01d2b479dde3cc609037b83d6b23851",
+    "repositoryOrigin": "Custom-developed",
+    "platform": "ruby",
+    "businessCategory": "Booking and scheduling",
+    "framework": "Sinatra / SQLite",
+    "programmingLanguage": "Ruby",
+    "architecture": "Server-rendered application with SQLite",
+    "complexity": "Low",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "app.rb",
+        "instructions": "Add a public layout for the booking form and success response. Initialize once and exclude staff pages."
+      },
+      {
+        "event": "Schedule",
+        "fileHint": "app.rb",
+        "instructions": "Track after the unique SQLite insert succeeds for a lesson slot. Use the booking ID. Exclude invalid details, unavailable and conflicting slots, failed inserts and staff cancellations."
+      }
+    ]
+  },
+  {
+    "name": "Loomledger",
+    "repoPath": "codebase-source/fieldnote-cloud.bundle",
+    "repoRef": "e92ae9243c32775dc66ddf7d9257b6e8491b7503",
+    "platform": "laravel",
+    "businessCategory": "SaaS",
+    "framework": "Laravel",
+    "programmingLanguage": "PHP",
+    "architecture": "Laravel Stripe checkout and reconciled webhook state with staff provisioning queue",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": "Stripe",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "resources/views/welcome.blade.php",
+        "instructions": "Initialize once on the public sales page and return page. Exclude the staff provisioning queue."
+      },
+      {
+        "event": "InitiateCheckout",
+        "fileHint": "app/Http/Controllers/BillingController.php",
+        "instructions": "Track after Stripe creates a subscription Checkout Session with a redirect URL and its pending row is saved. Deduplicate by session ID. Exclude failed requests and the browser return."
+      },
+      {
+        "event": "Subscribe",
+        "fileHint": "app/Http/Controllers/BillingController.php",
+        "instructions": "Track server-side when verified Stripe data links a subscription to a local checkout and confirms its first paid active period. Verify the initial paid invoice and deduplicate by subscription ID. Exclude trial activation, renewals, unlinked subscriptions, browser returns and webhook retries."
+      }
+    ]
+  },
+  {
+    "name": "Bench Market",
+    "repoPath": "codebase-source/bench-market.bundle",
+    "repoRef": "e0723c2bc2ea16a684d9dc32e7f44f940369ccfd",
+    "platform": "rails",
+    "businessCategory": "Marketplaces",
+    "framework": "Ruby on Rails",
+    "programmingLanguage": "Ruby",
+    "architecture": "Rails MVC with SQLite sellers, listings and reservations",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "app/views/layouts/application.html.erb",
+        "instructions": "Initialize once in the shared public marketplace layout. Exclude the seller dashboard."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "app/controllers/reservations_controller.rb",
+        "instructions": "Track when a valid buyer reservation and inventory decrement commit together. Use the reservation ID. Exclude unavailable inventory, invalid requests, rollbacks and later seller acceptance or rejection."
+      },
+      {
+        "event": "CompleteRegistration",
+        "fileHint": "app/controllers/sellers_controller.rb",
+        "instructions": "Track after a newly created seller is successfully saved, keyed by seller ID. Exclude failed or duplicate registrations and sign-ins."
+      }
+    ]
+  },
+  {
+    "name": "Harbor Property",
+    "repoPath": "codebase-source/harbor-property.bundle",
+    "repoRef": "2a4a42c3efcd50af88bcb92aecfac92c335792ff",
+    "platform": "wordpress",
+    "businessCategory": "Lead generation",
+    "framework": "WordPress",
+    "programmingLanguage": "PHP",
+    "architecture": "WordPress shortcode and private advisor pipeline",
+    "complexity": "Low",
+    "repositoryOrigin": "Custom-developed",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "harbor-property.php",
+        "instructions": "Install via the public WordPress head hook registered by the merchant extension. Exclude staff and duplicate loading."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "harbor-property.php",
+        "instructions": "Track after harbor_submit() successfully saves the private enquiry and its required metadata. Use the saved post ID. Exclude rejected input, nonce failures, failed writes, success URL visits, and advisor status changes."
+      }
+    ]
+  },
+  {
+    "name": "Clearpath Advisory",
+    "repoPath": "codebase-source/clearpath-advisory.bundle",
+    "repoRef": "03aefe8cb03449314bdc51012455583e0d90fc72",
+    "platform": "astro",
+    "businessCategory": "Lead generation",
+    "framework": "Astro",
+    "programmingLanguage": "TypeScript",
+    "architecture": "Astro SSR and SQLite intake",
+    "complexity": "Low",
+    "repositoryOrigin": "Framework-based",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "src/pages/index.astro",
+        "instructions": "Initialize once on the public advisory landing page."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "src/pages/enquiry.ts",
+        "instructions": "Track after the server successfully inserts the validated advisory enquiry. Use the inserted row ID and exclude form views, invalid fields, database failures and visits to the success query URL."
+      }
+    ]
+  },
+  {
+    "name": "Luma Gather",
+    "repoPath": "codebase-source/luma-gather.bundle",
+    "repoRef": "15d541de907267ac235f74b941011c1800b42606",
+    "platform": "fastapi",
+    "businessCategory": "Booking and scheduling",
+    "framework": "FastAPI",
+    "programmingLanguage": "Python",
+    "architecture": "FastAPI server rendered pages with SQLite transactional inventory",
+    "complexity": "Low",
+    "repositoryOrigin": "Custom-developed",
+    "analyticsProviders": [],
+    "paymentProvider": null,
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "templates/index.html",
+        "instructions": "Initialize once on the public listing and event detail through a shared head or matching installation. Keep cancellation token handling outside browser tracking."
+      },
+      {
+        "event": "Schedule",
+        "fileHint": "app.py",
+        "instructions": "Track after reserve() commits a reservation with confirmed capacity for the event. Use the reservation ID, not the cancellation token. Exclude invalid requests, past or sold-out events, rollbacks and cancellations."
+      }
+    ]
+  },
+  {
+    "name": "Spoke and Spanner",
+    "repositoryOrigin": "Framework-based",
+    "paymentProvider": null,
+    "businessCategory": "Ecommerce",
+    "architecture": "Laravel MVC and SQLite",
+    "repoPath": "codebase-source/spoke-and-spanner.bundle",
+    "repoRef": "a71c81416b98dfb6fc6cc165c377c4e7d291ad53",
+    "framework": "laravel",
+    "complexity": "Medium",
+    "platform": "laravel",
+    "analyticsProviders": [],
+    "programmingLanguage": "PHP",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "resources/views/shop.blade.php",
+        "instructions": "Initialize once in the public shop head."
+      },
+      {
+        "event": "AddToCart",
+        "fileHint": "app/Http/Controllers/ShopController.php",
+        "instructions": "Track a successful session basket quantity increase in add(). Exclude rejected quantity and stock checks, removals and basket renders. Deduplicate per accepted mutation."
       }
     ]
   }
