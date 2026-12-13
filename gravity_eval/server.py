@@ -157,6 +157,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 data = self.read_json()
                 if path == "/api/inputs":
+                    if "prompt_text" in data:
+                        return self.respond(app.store.save_input(
+                            None, required_text(data, "cli_version", 100), identifier(data.get("parent_id")),
+                            prompt_text=required_text(data, "prompt_text", 30000),
+                            revision_comment=required_text(data, "revision_comment", 4000),
+                        ))
                     return self.respond(app.store.save_input(identifier(data.get("prompt_id")),
                         required_text(data, "cli_version", 100),
                         identifier(data["parent_id"]) if data.get("parent_id") is not None else None))

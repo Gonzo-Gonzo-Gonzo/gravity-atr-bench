@@ -426,7 +426,7 @@ function progressPage() {
 }
 
 function promptList() {
-  const create = button("New Input", "new-input", undefined, "primary");
+  const create = button("New root input", "new-input", undefined, "primary");
   const children = new Map();
   for (const prompt of state.inputs) {
     const parent = prompt.parent_id ?? null;
@@ -439,9 +439,9 @@ function promptList() {
     return `<ul class="prompt-tree" role="list">${nodes.map(prompt => `<li class="prompt-branch">
       <article class="card prompt-node">
         <div class="prompt-version small muted">${parent === null ? "Original" : "Revision"} Input #${escape(prompt.id)} · CLI ${escape(prompt.cli_version)}</div>
-        <h2><button type="button" class="prompt-title" data-action="view-prompt" data-id="${escape(prompt.prompt_id)}"
+        <h2><button type="button" class="prompt-title" data-action="view-prompt" data-id="${escape(prompt.id)}"
           aria-label="View ${escape(revisionLabel(prompt))}">${escape(prompt.name)} v${prompt.revision}</button></h2>
-        <p class="prompt-preview muted">${escape(prompt.explanation || prompt.text)}</p>
+        <p class="prompt-preview muted">${escape(prompt.revision_comment || prompt.explanation || prompt.text)}</p>
         <footer>
           <span class="small muted">${prompt.runs_count} test ${prompt.runs_count === 1 ? "run" : "runs"}${prompt.overall_score == null ? "" : ` · ${score(prompt.overall_score)} score`}</span>
           ${button("Run test", "run-prompt", prompt.id)}
@@ -453,7 +453,7 @@ function promptList() {
     </li>`).join("")}</ul>`;
   }
   const graph = branches(null);
-  return heading("Inputs", "Each Input pins a prompt revision and CLI version. Use the arrow to branch from an Input.", create) + inputPicker() + button("New prompt", "new-prompt") + button("Revise selected prompt", "revise-selected") +
+  return heading("Inputs", "Each Input pins a prompt revision and CLI version. Use the arrow to branch from an Input.", create) +
     (graph ? `<section class="prompt-graph" aria-label="Input graph" tabindex="0">${graph}</section>`
       : empty("No Inputs yet", "Choose a prompt and CLI version to create the first Input."));
 }
@@ -838,32 +838,27 @@ function showEditor(title, fields, submitLabel, action) {
   $("#editor").showModal();
 }
 
-function inputPicker(parent) {
+function inputPicker() {
   const versions = [...new Set(["0.1.1", ...state.inputs.map(i => i.cli_version)])];
   const carousel = (label, name, options, selected) => `<label>${label}</label><div class="input-carousel">
     <button type="button" data-action="cycle" data-id="-1" aria-label="Previous ${label}">‹</button>
     <select aria-label="${label}" name="${name}">${selectOptions(options, selected)}</select>
     <button type="button" data-action="cycle" data-id="1" aria-label="Next ${label}">›</button></div>`;
-  return `<div class="input-picker">${carousel("Prompt revision", "prompt_id", state.prompts.map(p => [p.id, revisionLabel(p)]), parent?.prompt_id)}
-    ${carousel("CLI version", "version_choice", [...versions.map(v => [v,v]), ["", "Enter another version"]], parent?.cli_version || versions[0])}
+  return `<div class="input-picker">${carousel("Prompt revision", "prompt_id", state.prompts.map(p => [p.id, revisionLabel(p)]), undefined)}
+    ${carousel("CLI version", "version_choice", [...versions.map(v => [v,v]), ["", "Enter another version"]], versions[0])}
     <label class="custom-version" hidden>Exact CLI version<input name="cli_version" placeholder="0.1.2"></label></div>`;
 }
 
 function editInput(id) {
   const parent = state.inputs.find(i => String(i.id) === id);
-  const picker = document.querySelector("#page .input-picker");
-  const selected = parent || {prompt_id: picker?.querySelector("[name=prompt_id]").value,
-    cli_version: picker?.querySelector("[name=version_choice]").value};
-  showEditor(parent ? `Branch from Input #${parent.id}` : "New Input", inputPicker(selected), "Save Input", async fields => {
-    await api("/api/inputs", {prompt_id: Number(fields.prompt_id), cli_version: fields.version_choice || fields.cli_version, parent_id: parent?.id});
+  if (parent) {
+    editInputRevision(parent);
+    return;
+  }
+  showEditor("New root input", inputPicker(), "Save input", async fields => {
+    await api("/api/inputs", {prompt_id: Number(fields.prompt_id), cli_version: fields.version_choice || fields.cli_version});
     location.hash = "#inputs";
   });
-  if (!parent && picker) {
-    const editor = $("#editor-fields");
-    editor.querySelector("[name=version_choice]").value = selected.cli_version;
-    editor.querySelector(".custom-version").hidden = Boolean(selected.cli_version);
-    editor.querySelector("[name=cli_version]").value = picker.querySelector("[name=cli_version]").value;
-  }
 }
 
 document.addEventListener("change", event => {
@@ -871,27 +866,29 @@ document.addEventListener("change", event => {
     event.target.closest(".input-picker").querySelector(".custom-version").hidden = Boolean(event.target.value);
 });
 
-function editPrompt(id) {
-  const prompt = state.prompts.find((item) => String(item.id) === id);
-  showEditor(prompt ? "Create revision" : "New prompt", `
-    ${prompt ? `<p>Branching from ${escape(revisionLabel(prompt))}</p>` : ""}
-    <label>Name<input name="name" required maxlength="120" value="${escape(prompt?.name)}" autofocus></label>
-    <label>Prompt<textarea name="text" required maxlength="30000" rows="11" aria-describedby="prompt-variables">${escape(prompt?.text)}</textarea></label>
+function editInputRevision(parent) {
+  const versions = [...new Set([parent.cli_version, "0.1.1", ...state.inputs.map(input => input.cli_version)])];
+  showEditor(`Create revision of Input #${parent.id}`, `
+    <label>Prompt<textarea name="prompt_text" required maxlength="30000" rows="11" aria-describedby="prompt-variables" autofocus>${escape(parent.text)}</textarea></label>
     <p class="muted small" id="prompt-variables">Use <code>{{advertiser}}</code> and <code>{{platform}}</code> for values supplied at run time.</p>
-    ${prompt ? '<label>What changed and why?<textarea name="explanation" maxlength="4000" required rows="3"></textarea></label>' : ""}
-  `, prompt ? "Create revision" : "Save prompt", async (fields) => {
-    await api("/api/prompts", prompt ? { ...fields, parent_id: prompt.id } : fields);
+    <label>CLI version<input name="cli_version" list="revision-cli-versions" value="${escape(parent.cli_version)}" required><datalist id="revision-cli-versions">${selectOptions(versions.map(version => [version, version]))}</datalist></label>
+    <label>Revision comment<textarea name="revision_comment" maxlength="4000" required rows="3" placeholder="Describe what changed"></textarea></label>
+  `, "Create revision", async fields => {
+    if (fields.prompt_text.trim() === parent.text.trim() && fields.cli_version.trim() === parent.cli_version) {
+      throw new Error("Change the prompt or CLI version to create a revision.");
+    }
+    await api("/api/inputs", {...fields, parent_id: parent.id});
     location.hash = "#inputs";
-    notice("Prompt saved.");
   });
 }
 
 function viewPrompt(id) {
-  const prompt = state.prompts.find((item) => String(item.id) === id);
+  const prompt = state.inputs.find((item) => String(item.id) === id);
   if (!prompt) return;
+  const comment = prompt.revision_comment || prompt.explanation;
   $("#prompt-details-title").textContent = revisionLabel(prompt);
   $("#prompt-details-content").innerHTML = `
-    ${prompt.explanation ? `<div class="change-note"><strong>What changed and why</strong><p>${escape(prompt.explanation)}</p></div>` : ""}
+    ${comment ? `<div class="change-note"><strong>Revision comment</strong><p>${escape(comment)}</p></div>` : ""}
     <div class="prompt-body">${escape(prompt.text)}</div>`;
   $("#prompt-details").showModal();
 }
@@ -1066,12 +1063,10 @@ document.addEventListener("click", (event) => {
     select.dispatchEvent(new Event("change", {bubbles:true}));
   }
   if (action === "new-input") editInput(id);
-  if (action === "revise-selected") editPrompt($("#page [name=prompt_id]").value);
   if (action === "new-run") startRun();
   if (action === "run-prompt") startRun(id);
   if (action === "view-prompt") viewPrompt(id);
   if (action === "run-codebase") startRun(undefined, id);
-  if (action === "new-prompt" || action === "revise-prompt") editPrompt(id);
   if (action === "close-dialog") $("#editor").close();
   if (action === "delete-run" || action === "cancel-delete") {
     confirmingRun = action === "delete-run" ? id : null;

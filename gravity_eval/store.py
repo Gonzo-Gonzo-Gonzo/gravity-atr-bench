@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS inputs (
     prompt_id INTEGER NOT NULL REFERENCES prompts(id),
     cli_version TEXT NOT NULL,
     parent_id INTEGER REFERENCES inputs(id),
+    revision_comment TEXT,
     UNIQUE(prompt_id, cli_version)
 ) STRICT;
 
@@ -112,6 +113,8 @@ class Store:
         with self.connection() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
+            if "revision_comment" not in {row["name"] for row in db.execute("PRAGMA table_info(inputs)")}:
+                db.execute("ALTER TABLE inputs ADD COLUMN revision_comment TEXT")
             if "parent_id" not in {row["name"] for row in db.execute("PRAGMA table_info(prompts)")}:
                 db.execute("BEGIN")
                 db.execute("ALTER TABLE prompts ADD COLUMN parent_id INTEGER REFERENCES prompts(id)")
@@ -213,13 +216,25 @@ class Store:
                 LEFT JOIN runs r ON r.input_id = i.id GROUP BY i.id ORDER BY i.id
             """)]
 
-    def save_input(self, prompt_id, version, parent_id=None):
+    def save_input(self, prompt_id, version, parent_id=None, *, prompt_text=None, revision_comment=None):
         if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
             raise ValueError("Enter an exact CLI version.")
         with self.connection() as db:
+            if prompt_text is not None:
+                parent = db.execute("""SELECT p.* FROM inputs i JOIN prompts p ON p.id = i.prompt_id
+                                       WHERE i.id = ?""", (parent_id,)).fetchone()
+                if parent is None:
+                    raise LookupError("Input does not exist.")
+                prompt_id = parent["id"]
+                if prompt_text != parent["text"].strip():
+                    prompt_id = db.execute("""INSERT INTO prompts (name, text, parent_id, explanation, revision)
+                        VALUES (?, ?, ?, ?, ?) RETURNING id""",
+                        (parent["name"], prompt_text, prompt_id, revision_comment, parent["revision"] + 1),
+                    ).fetchone()["id"]
             try:
-                return dict(db.execute("""INSERT INTO inputs(prompt_id, cli_version, parent_id)
-                    VALUES (?, ?, ?) RETURNING *""", (prompt_id, version, parent_id)).fetchone())
+                return dict(db.execute("""INSERT INTO inputs(prompt_id, cli_version, parent_id, revision_comment)
+                    VALUES (?, ?, ?, ?) RETURNING *""",
+                    (prompt_id, version, parent_id, revision_comment)).fetchone())
             except sqlite3.IntegrityError as exc:
                 raise ValueError("Choose an existing prompt and parent, and a new prompt/CLI combination.") from exc
 
