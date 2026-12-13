@@ -2,6 +2,9 @@
   {
     "name": "Django Oscar sandbox",
     "platform": "django",
+    "framework": "Django Oscar",
+    "businessCategory": "Ecommerce",
+    "benchmarkCategory": "Platform source code",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/django-oscar",
     "repoRef": "7ddb41971a13af82de1956a47faac11cbda78676",
     "requirementsVersion": 3,
@@ -36,6 +39,9 @@
   {
     "name": "Vercel Shop",
     "platform": "nextjs",
+    "framework": "Next.js",
+    "businessCategory": "Ecommerce",
+    "benchmarkCategory": "Customer application",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/shop",
     "repoRef": "8ce1a5877e68321d28e79a15e3efcf98c168969b",
     "requirementsVersion": 3,
@@ -60,6 +66,9 @@
   {
     "name": "WooCommerce",
     "platform": "wordpress",
+    "framework": "WordPress",
+    "businessCategory": "Ecommerce",
+    "benchmarkCategory": "Platform source code",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/woocommerce",
     "repoRef": "61c084e19ee4b3402191a8eb1200be30a1809399",
     "requirementsVersion": 3,
@@ -94,6 +103,9 @@
   {
     "name": "Next.js SaaS Starter",
     "platform": "nextjs",
+    "framework": "Next.js",
+    "businessCategory": "SaaS",
+    "benchmarkCategory": "Customer application",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/saas-starter",
     "repoRef": "6e33e58b1e553a41fe22e6b941a7229a002de361",
     "requirementsVersion": 3,
@@ -128,6 +140,9 @@
   {
     "name": "Cal.diy",
     "platform": "nextjs",
+    "framework": "Next.js",
+    "businessCategory": "Booking and scheduling",
+    "benchmarkCategory": "Customer application",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/cal.diy",
     "repoRef": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
     "requirementsVersion": 3,
@@ -152,6 +167,9 @@
   {
     "name": "Ghost",
     "platform": "ghost",
+    "framework": "Ghost",
+    "businessCategory": "Publishing and subscriptions",
+    "benchmarkCategory": "Platform source code",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/Ghost",
     "repoRef": "3e72b8cc983684cd64f772cea87e47711fb35c83",
     "requirementsVersion": 3,
@@ -203,6 +221,62 @@
         "event": "Lead",
         "fileHint": "app.py",
         "instructions": "In enquiry(), emit a server-side Lead once per newly committed enquiry, using its reference as the stable event ID. Exclude form views, CSRF and validation failures, database failures, confirmation page visits or refreshes, and all staff quote or status changes."
+      }
+    ]
+  },
+  {
+    "platform": "fastapi",
+    "architecture": "Server-rendered monolith, SQLite",
+    "programmingLanguage": "Python",
+    "repositoryOrigin": "Framework-based",
+    "paymentProvider": null,
+    "repoRef": "510b15e4e4e120dce6232dcbccdf64940295e0b3",
+    "repoPath": "codebase-source/clearpath-directory.bundle",
+    "name": "Clearpath Directory",
+    "framework": "fastapi",
+    "businessCategory": "Lead generation",
+    "analyticsProviders": [],
+    "complexity": "Low",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "app.py",
+        "instructions": "Initialize once in the shared page renderer for public directory and listing pages. Exclude staff pages and token-bearing confirmation URLs."
+      },
+      {
+        "event": "Lead",
+        "fileHint": "app.py",
+        "instructions": "Send server-side after verify() commits the first transition to verified. Use the enquiry ID as stable identity and exclude pending submissions, failed email delivery, invalid links and already used links."
+      }
+    ]
+  },
+  {
+    "name": "Harbor Appointments",
+    "paymentProvider": null,
+    "programmingLanguage": "Go",
+    "repositoryOrigin": "Custom-developed",
+    "repoRef": "ddd934878e30576bdd590314f71b6406d3b770cd",
+    "framework": "go",
+    "architecture": "Server-rendered monolith, SQLite",
+    "analyticsProviders": [],
+    "repoPath": "codebase-source/harbor-appointments.bundle",
+    "businessCategory": "Booking and scheduling",
+    "platform": "go",
+    "complexity": "Low",
+    "requirementsVersion": 3,
+    "benchmarkCategory": "Customer application",
+    "eventRequirements": [
+      {
+        "event": "Browser pixel",
+        "fileHint": "main.go",
+        "instructions": "Install once in the public times page and the successful public booking response. Keep the operator form outside tracking."
+      },
+      {
+        "event": "Schedule",
+        "fileHint": "main.go",
+        "instructions": "Emit server-side after booking() inserts one row for an available future slot. Use the booking ID, or the uniquely reserved slot ID, for deduplication. Exclude availability views, invalid input, expired or already reserved times, and operator-created slots."
       }
     ]
   }
