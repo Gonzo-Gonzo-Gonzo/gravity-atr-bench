@@ -296,19 +296,26 @@ function promptList() {
   function branches(parent) {
     const nodes = children.get(parent);
     if (!nodes) return "";
-    return `<ul class="prompt-tree">${nodes.map(prompt => `<li>
+    return `<ul class="prompt-tree" role="list">${nodes.map(prompt => `<li class="prompt-branch">
       <article class="card prompt-node">
-        <h2>${escape(prompt.name)}</h2>
-        ${prompt.explanation ? `<div class="change-note"><strong>What changed and why</strong><p>${escape(prompt.explanation)}</p></div>` : ""}
-        <div class="prompt-body">${escape(prompt.text)}</div>
-        <footer><span class="small muted">${prompt.runs_count} test ${prompt.runs_count === 1 ? "run" : "runs"}${prompt.overall_score == null ? "" : ` · Installation score ${score(prompt.overall_score)}`}</span>
-          <div class="detail-meta">${button("Create revision", "revise-prompt", prompt.id)}${button("Run test", "run-prompt", prompt.id)}</div>
+        <div class="prompt-version small muted">${parent === null ? "Original" : "Revision"} · v${escape(prompt.revision)} · #${escape(prompt.id)}</div>
+        <h2><button type="button" class="prompt-title" data-action="view-prompt" data-id="${escape(prompt.id)}"
+          aria-label="View ${escape(revisionLabel(prompt))}">${escape(prompt.name)}</button></h2>
+        <p class="prompt-preview muted">${escape(prompt.explanation || prompt.text)}</p>
+        <footer>
+          <span class="small muted">${prompt.runs_count} test ${prompt.runs_count === 1 ? "run" : "runs"}${prompt.overall_score == null ? "" : ` · ${score(prompt.overall_score)} score`}</span>
+          ${button("Run test", "run-prompt", prompt.id)}
         </footer>
-      </article>${branches(prompt.id)}
+        <button type="button" class="prompt-revise" data-action="revise-prompt" data-id="${escape(prompt.id)}"
+          title="Create revision" aria-label="Create revision of ${escape(revisionLabel(prompt))}"><span aria-hidden="true">→</span></button>
+      </article>
+      ${branches(prompt.id)}
     </li>`).join("")}</ul>`;
   }
-  return heading("Prompts", "Branch from any prompt to try a revision.", create) +
-    (branches(null) || empty("No prompts yet", "Add a prompt to start evaluating agents."));
+  const graph = branches(null);
+  return heading("Prompts", "Revisions branch to the right. Select the arrow beside any prompt to create a revision.", create) +
+    (graph ? `<section class="prompt-graph" aria-label="Prompt revision graph" tabindex="0">${graph}</section>`
+      : empty("No prompts yet", "Add a prompt to start evaluating agents."));
 }
 
 function repoLink(codebase, tail = "") {
@@ -619,7 +626,10 @@ function render() {
   else markup = overview();
   if (markup !== lastMarkup) {
     const focusedFilter = document.activeElement?.id === "score-filter";
+    const graphScroll = $(".prompt-graph")?.scrollLeft ?? 0;
     $("#page").innerHTML = markup;
+    const graph = $(".prompt-graph");
+    if (graph) graph.scrollLeft = graphScroll;
     if (focusedFilter) $("#score-filter")?.focus();
     lastMarkup = markup;
   }
@@ -678,6 +688,16 @@ function editPrompt(id) {
     location.hash = "#prompts";
     notice("Prompt saved.");
   });
+}
+
+function viewPrompt(id) {
+  const prompt = state.prompts.find((item) => String(item.id) === id);
+  if (!prompt) return;
+  $("#prompt-details-title").textContent = revisionLabel(prompt);
+  $("#prompt-details-content").innerHTML = `
+    ${prompt.explanation ? `<div class="change-note"><strong>What changed and why</strong><p>${escape(prompt.explanation)}</p></div>` : ""}
+    <div class="prompt-body">${escape(prompt.text)}</div>`;
+  $("#prompt-details").showModal();
 }
 
 const codexModels = [
@@ -835,6 +855,7 @@ document.addEventListener("click", (event) => {
   const { action, id } = element.dataset;
   if (action === "new-run") startRun();
   if (action === "run-prompt") startRun(id);
+  if (action === "view-prompt") viewPrompt(id);
   if (action === "run-codebase") startRun(undefined, id);
   if (action === "new-prompt" || action === "revise-prompt") editPrompt(id);
   if (action === "close-dialog") $("#editor").close();
