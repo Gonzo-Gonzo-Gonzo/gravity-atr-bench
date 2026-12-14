@@ -78,14 +78,14 @@ class JevJudgeTest(unittest.TestCase):
     def test_scores_musts_must_nots_and_environment_independently(self):
         rubric = build_rubric(example_run())
         output = model_response(build_questions(rubric), defaults=0.9, probabilities={
-            "environment_failure": 0.79,
+            "environment_failure": 0.59,
             "event_1_must_0": 0.69,
             "event_2_installed": 0.2,
         })
         result = score(rubric, output)
         purchase, pixel, cart = result["checks"]
         self.assertFalse(result["environment_failure"])
-        self.assertEqual(result["environment_failure_score"], 0.79)
+        self.assertEqual(result["environment_failure_score"], 0.59)
         self.assertEqual(purchase["verdict"], "correct")
         self.assertEqual(purchase["violated_must_nots"], ["Send cardholder data."])
         self.assertEqual(pixel["verdict"], "partial")
@@ -97,7 +97,7 @@ class JevJudgeTest(unittest.TestCase):
             "discovered": 1, "discovery_unknown": 2,
         })
         self.assertEqual(result["installation_score"], 67)
-        output["answers"]["environment_failure"]["noul"] = 0.80
+        output["answers"]["environment_failure"]["noul"] = 0.60
         self.assertTrue(score(rubric, output)["environment_failure"])
 
     def test_discovery_combines_captured_plan_and_agent_consideration(self):

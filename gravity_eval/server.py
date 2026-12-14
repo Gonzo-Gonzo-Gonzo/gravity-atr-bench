@@ -219,10 +219,10 @@ class Application:
         return self.store.run(run_id)
 
     def launch_batch_evaluation(self, batch_id):
-        run_ids = self.store.start_batch_evaluation(batch_id)
-        for run_id in run_ids:
-            self.jobs.submit(self.run_evaluation, run_id, "ready")
-        return {"run_ids": run_ids}
+        jobs = self.store.start_batch_evaluation(batch_id)
+        for run_id, previous_status in jobs:
+            self.jobs.submit(self.run_evaluation, run_id, previous_status)
+        return {"run_ids": [run_id for run_id, _ in jobs]}
 
     def run_evaluation(self, run_id, previous_status):
         try:

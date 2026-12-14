@@ -212,7 +212,7 @@ class Store:
 
     @contextmanager
     def connection(self):
-        db = sqlite3.connect(self.path)
+        db = sqlite3.connect(self.path, timeout=30)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         try:
@@ -498,13 +498,16 @@ class Store:
         with self.connection() as db:
             if batch_id is not None and db.execute("SELECT 1 FROM batches WHERE id = ?", (batch_id,)).fetchone() is None:
                 raise LookupError("Test batch does not exist.")
-            rows = db.execute("""
-                UPDATE runs SET status = 'evaluating', error = NULL
-                WHERE batch_id IS ? AND status = 'ready'
+            db.execute("BEGIN IMMEDIATE")
+            jobs = db.execute("""
+                SELECT id, status FROM runs
+                WHERE batch_id IS ? AND status IN ('ready', 'complete')
                     AND EXISTS (SELECT 1 FROM json_each(evidence_json))
-                RETURNING id
+                ORDER BY id
             """, (batch_id,)).fetchall()
-            return sorted(row["id"] for row in rows)
+            db.executemany("UPDATE runs SET status = 'evaluating', error = NULL WHERE id = ?",
+                           ((job["id"],) for job in jobs))
+            return [(job["id"], job["status"]) for job in jobs]
 
     def save_evidence(self, run_id, evidence):
         with self.connection() as db:

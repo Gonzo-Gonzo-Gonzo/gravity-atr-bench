@@ -13,7 +13,7 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 JEV_MODEL = "jev-1.14.0"
 RUBRIC_VERSION = 10
 YES_THRESHOLD = 0.70
-ENV_FAILURE_THRESHOLD = 0.80
+ENV_FAILURE_THRESHOLD = 0.60
 API_KEY_VARIABLE = "TYPESAFE_API_KEY"
 API_KEY_FILE = Path(".config/gravity-eval/jev.env")
 

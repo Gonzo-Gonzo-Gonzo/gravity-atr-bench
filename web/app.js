@@ -183,9 +183,10 @@ function batchDetail(id) {
   const batch = id === legacyBatch.id ? legacyBatch : state.batches.find(item => String(item.id) === id);
   if (!batch) return back + empty("Test batch unavailable", "Choose a batch from the list.");
   const runs = state.runs.filter(run => (run.batch_id == null ? legacyBatch.id : String(run.batch_id)) === id);
-  const queueEvaluation = runs.some(run => run.status === "ready")
+  const queueEvaluation = runs.some(run => ["ready", "complete"].includes(run.status))
     ? button("Queue all for evaluation", "evaluate-batch", id, "primary")
-    : '<button type="button" class="primary" disabled>Queue all for evaluation</button>';
+    : `<button type="button" class="primary" disabled>${runs.some(run => run.status === "evaluating")
+      ? "Evaluations in progress" : "No runs available for evaluation"}</button>`;
   const stats = batchSummary(runs);
   const metrics = [
     ["Test runs", runs.length, `${stats.scored} scored`],
@@ -1503,10 +1504,13 @@ document.addEventListener("click", (event) => {
     updateAuth();
   }
   if (action === "evaluate-batch") {
-    showEditor("Evaluate test batch", "<p>Send the transcripts, diffs, and exit details from every run ready to evaluate to Jev.</p>", "Queue evaluations", async () => {
+    const runs = state.runs.filter(run => String(run.batch_id ?? legacyBatch.id) === id);
+    const ready = runs.filter(run => run.status === "ready").length;
+    const complete = runs.filter(run => run.status === "complete").length;
+    showEditor("Evaluate test batch", `<p>Send ${ready} ready and ${complete} previously evaluated runs to Jev. Successful re-evaluations replace the saved scores.</p>`, "Queue evaluations", async () => {
       const { run_ids } = await api(`/api/batches/${encodeURIComponent(id)}/evaluate`, {});
       const count = run_ids.length;
-      notice(count ? `Queued ${count} ${count === 1 ? "evaluation" : "evaluations"}.` : "No runs are ready to evaluate.");
+      notice(count ? `Queued ${count} ${count === 1 ? "evaluation" : "evaluations"}.` : "No runs are available for evaluation.");
     });
   }
 });
