@@ -959,14 +959,17 @@ function selectOptions(values, selected = "") {
 }
 
 let submitEditor;
-function showEditor(title, fields, submitLabel, action) {
+function showEditor(title, fields, submitLabel, action, { runPicker = false } = {}) {
+  const editor = $("#editor");
+  editor.classList.toggle("run-editor", runPicker);
+  $("#run-total").hidden = !runPicker;
   $("#editor-fields").oninput = null;
   $("#editor-title").textContent = title;
   $("#editor-fields").innerHTML = fields;
   $("#editor-submit").textContent = submitLabel;
   $("#editor-error").hidden = true;
   submitEditor = action;
-  $("#editor").showModal();
+  editor.showModal();
 }
 
 function inputPicker() {
@@ -1035,38 +1038,101 @@ const codexModels = [
   ["gpt-5.6-luna", "GPT-5.6 Luna"],
 ];
 
+const runFilters = [
+  ["businessCategory", "Business category"],
+  ["framework", "Framework"],
+  ["programmingLanguage", "Language"],
+  ["complexity", "Difficulty"],
+  ["platform", "Website platform"],
+  ["benchmarkCategory", "Benchmark category"],
+  ["repositoryOrigin", "Repository origin"],
+  ["eventRequirements", "Expected event"],
+];
+
+function runFilterValues(base, field) {
+  if (field === "eventRequirements") return base.eventRequirements.map(({ event }) => event);
+  const value = base[field] || "Not specified";
+  return ["framework", "programmingLanguage"].includes(field) ? value.split(/\s*\/\s*/) : [value];
+}
+
+function runCodebaseCard(base, index, checked) {
+  const events = new Set(runFilterValues(base, "eventRequirements"));
+  const nameId = `run-codebase-name-${index}`;
+  const detailsId = `run-codebase-details-${index}`;
+  return `<label class="run-codebase-card">
+    <input class="run-card-input" name="codebase" type="checkbox" value="${escape(base.name)}"
+      aria-labelledby="${nameId}" aria-describedby="${detailsId}" ${checked ? "checked" : ""}>
+    <span class="run-card-heading">
+      <strong id="${nameId}">${escape(base.name)}</strong>
+      <span class="run-card-check" aria-hidden="true"></span>
+    </span>
+    <span class="run-card-details" id="${detailsId}">
+      <span class="run-card-context">${escape(base.businessCategory || "Not specified")} · ${escape(base.benchmarkCategory || "Not specified")}</span>
+      <span class="run-card-facts">
+        <span><small>Framework</small>${escape(base.framework || "Not specified")}</span>
+        <span><small>Language</small>${escape(base.programmingLanguage || "Not specified")}</span>
+        <span><small>Difficulty</small>${escape(base.complexity || "Not specified")}</span>
+      </span>
+      <span class="run-card-events"><small>Expected events</small>${[...events].map(escape).join(" · ")}</span>
+    </span>
+  </label>`;
+}
+
 function startRun(promptId, codebaseName) {
   if (!state.loaded) return;
   if (!state.inputs.length) {
     editInput();
     return;
   }
-  const categories = [...new Set(state.catalog.map(base => base.businessCategory).filter(Boolean))].sort();
+  const bases = state.catalog;
+  const facets = bases.map(base => runFilters.map(([field]) => runFilterValues(base, field)));
+  const filters = runFilters.map(([field, label], index) => {
+    const values = new Map();
+    facets.forEach(facet => facet[index].forEach(value => values.set(value.toLowerCase(), value)));
+    const options = field === "complexity"
+      ? ["low", "medium", "high"].filter(value => values.has(value)).map(value => [value, values.get(value)])
+        .concat([...values].filter(([value]) => !["low", "medium", "high"].includes(value)))
+      : [...values].sort(([, left], [, right]) => left.localeCompare(right));
+    return `<label>${label}<select data-run-filter="${field}">${selectOptions([["", "All"], ...options])}</select></label>`;
+  }).join("");
   const accepted = new Set();
   showEditor("New test run", `
-    <label>Input<select name="input_id" required autofocus>${selectOptions(state.inputs.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
-    <fieldset class="run-picker"><legend>Codebases</legend>
-      <label>Search codebases<input type="search" id="run-search"></label>
-      <label>Business category<select id="run-category">${selectOptions([["", "All categories"], ...categories.map(c => [c, c])])}</select></label>
-      <div><button type="button" id="run-select">Select all matches</button>
-      <button type="button" id="run-clear">Clear selection</button></div>
-      <div class="choices">
-      ${state.catalog.map((base, index) => `<label><input name="codebase" type="checkbox" value="${escape(base.name)}"
-        ${base.name === codebaseName || !codebaseName && index === 0 ? "checked" : ""}> ${escape(base.name)}</label>`).join("")}
-    </div><span id="run-matches"></span></fieldset>
-    <fieldset class="run-picker"><legend>Models</legend>
-      <div><button type="button" id="models-all">Select all models</button>
-      <button type="button" id="models-clear">Clear selection</button></div>
-      <div class="choices">${codexModels.map(([id, label]) =>
-        `<label><input name="model" type="checkbox" value="${escape(id)}"> ${escape(label)}</label>`).join("")}</div>
-    </fieldset>
-    <label>Simulations per codebase and model<input name="sample_size" id="run-samples" type="number" min="1" max="100" required value="1"></label>
-    <output id="run-total" aria-live="polite"></output>
-    <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
-    <input name="agent" type="hidden" value="CODEX_CLI">
+    <section class="run-catalog" aria-labelledby="run-catalog-title">
+      <h3 id="run-catalog-title">Codebases</h3>
+      <div class="run-filter-panel">
+        <label>Search codebases<input type="search" id="run-search" placeholder="Search by name, technology, or event" autofocus></label>
+        <div class="run-filters">${filters}</div>
+      </div>
+      <div class="run-picker-toolbar">
+        <span id="run-matches" class="small muted" aria-live="polite"></span>
+        <div class="run-picker-actions">
+          <button type="button" class="quiet" id="run-reset">Reset filters</button>
+          <button type="button" class="quiet" id="run-select">Select all matches</button>
+          <button type="button" class="quiet" id="run-clear">Clear selection</button>
+        </div>
+      </div>
+      <div class="run-card-grid">
+        ${bases.map((base, index) => runCodebaseCard(base, index, base.name === codebaseName || !codebaseName && index === 0)).join("")}
+      </div>
+      <div id="run-empty" hidden>${empty("No matching codebases", "Change the search or filters to see more results.")}</div>
+    </section>
+    <section class="run-settings" aria-labelledby="run-settings-title">
+      <h3 id="run-settings-title">Run settings</h3>
+      <label>Input<select name="input_id" required>${selectOptions(state.inputs.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
+      <fieldset class="run-models"><legend>Models</legend>
+        <div class="run-picker-actions">
+          <button type="button" class="quiet" id="models-all">Select all</button>
+          <button type="button" class="quiet" id="models-clear">Clear models</button>
+        </div>
+        <div class="choices">${codexModels.map(([id, label]) =>
+          `<label><input name="model" type="checkbox" value="${escape(id)}"> ${escape(label)}</label>`).join("")}</div>
+      </fieldset>
+      <label>Simulations per codebase and model<input name="sample_size" type="number" min="1" max="100" required value="1"></label>
+      <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
+      <input name="agent" type="hidden" value="CODEX_CLI">
+    </section>
   `, "Start test run", async (fields) => {
-    const selected = [...$("#editor-fields").querySelectorAll('[name="codebase"]:checked:not(:disabled)')];
-    if (!selected.length) throw new Error("Select at least one codebase.");
+    if (!choices.some(choice => choice.checked)) throw new Error("Select at least one codebase.");
     if (!models.some(model => model.checked)) throw new Error("Select at least one model.");
     const requests = pendingRequests(fields);
     if (!requests.length) throw new Error("All selected combinations are already queued.");
@@ -1092,9 +1158,13 @@ function startRun(promptId, codebaseName) {
     }
     location.hash = queued.length === 1 ? `#runs/${encodeURIComponent(queued[0])}` : "#runs";
     notice(queued.length === 1 ? "Test run queued." : `${queued.length} test runs queued.`);
-  });
+  }, { runPicker: true });
   const choices = [...$("#editor-fields").querySelectorAll('[name="codebase"]')];
   const models = [...$("#editor-fields").querySelectorAll('[name="model"]')];
+  const filterControls = [...$("#editor-fields").querySelectorAll("[data-run-filter]")];
+  const search = $("#run-search");
+  const searchable = bases.map((base, index) =>
+    [base.name, base.architecture, ...facets[index].flat()].join(" ").toLowerCase());
   function pendingRequests(fields) {
     return choices.filter(choice => choice.checked).flatMap(choice =>
       models.filter(model => model.checked).map(model => ({
@@ -1103,21 +1173,26 @@ function startRun(promptId, codebaseName) {
       }))).filter(request => !accepted.has(JSON.stringify(request)));
   }
   function updatePicker() {
-    const query = $("#run-search").value.trim().toLowerCase();
-    const category = $("#run-category").value;
+    const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let matches = 0;
+    let hiddenSelections = 0;
     choices.forEach((choice, index) => {
-      const base = state.catalog[index];
-      const visible = (!category || base.businessCategory === category) &&
-        [base.name, base.framework, base.platform, base.businessCategory].some(value => value?.toLowerCase().includes(query));
+      const visible = filterControls.every(({ value }, facetIndex) =>
+        !value || facets[index][facetIndex].some(label => label.toLowerCase() === value)) &&
+        terms.every(term => searchable[index].includes(term));
       choice.parentElement.hidden = !visible;
       if (visible) matches++;
+      else if (choice.checked) hiddenSelections++;
     });
     const count = choices.filter(choice => choice.checked).length;
-    $("#run-matches").textContent = matches ? `${matches} matching codebases` : "No matching codebases";
+    $("#run-matches").textContent = `${matches} of ${choices.length} shown${hiddenSelections ? ` · ${hiddenSelections} selected outside filters` : ""}`;
+    $("#run-empty").hidden = matches > 0;
+    $("#run-select").disabled = matches === 0;
+    $("#run-clear").disabled = count === 0;
     const fields = Object.fromEntries(new FormData($("#editor-form")));
     const total = pendingRequests(fields).length * Number(fields.sample_size);
-    $("#run-total").textContent = `${count} codebases · ${models.filter(model => model.checked).length} models · ${total} simulations`;
+    const modelCount = models.filter(model => model.checked).length;
+    $("#run-total").textContent = `${count} codebase${count === 1 ? "" : "s"} selected · ${modelCount} model${modelCount === 1 ? "" : "s"} · ${total} simulation${total === 1 ? "" : "s"}`;
   }
   $("#editor-fields").oninput = updatePicker;
   for (const [id, checked] of [["models-all", true], ["models-clear", false]]) {
@@ -1127,11 +1202,16 @@ function startRun(promptId, codebaseName) {
     };
   }
   $("#run-select").onclick = () => {
-    choices.filter(choice => !choice.parentElement.hidden && !choice.disabled).forEach(choice => { choice.checked = true; });
+    choices.filter(choice => !choice.parentElement.hidden).forEach(choice => { choice.checked = true; });
     updatePicker();
   };
   $("#run-clear").onclick = () => {
     choices.forEach(choice => { choice.checked = false; });
+    updatePicker();
+  };
+  $("#run-reset").onclick = () => {
+    search.value = "";
+    filterControls.forEach(control => { control.value = ""; });
     updatePicker();
   };
   updatePicker();
