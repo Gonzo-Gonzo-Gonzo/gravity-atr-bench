@@ -23,6 +23,33 @@ Open [Gravity at localhost:8765](http://127.0.0.1:8765).
 
 **Connect the evaluator.** Get a TypeSafe Jev key and set `TYPESAFE_API_KEY` before starting Gravity. The app also accepts a line such as `TYPESAFE_API_KEY='your-key'` in `~/.config/gravity-eval/jev.env`. [TypeSafe console](https://console.typesafe.ai)
 
+## Start with existing benchmarks (optional)
+
+Gravity starts with a fresh local database by default. To explore previously recorded batches, scores, transcripts, and patches, use the optional `gravity-benchmarks.sqlite` release asset. You can browse the saved results before connecting a coding agent or evaluator.
+
+Use a fresh checkout for the snapshot so your existing runs stay available. Before starting Gravity in that checkout, run the following from the repository root, adjusting the download path as needed.
+
+```sh
+mkdir -p .gravity
+cp -n ~/Downloads/gravity-benchmarks.sqlite .gravity/gravity.sqlite
+python3 -m gravity_eval
+```
+
+Open **Test batches** to inspect individual runs or **Progress** to compare Inputs. Raw Gauge workspaces are separate from the database and are optional for browsing.
+
+<details>
+<summary>Prepare a snapshot for a release</summary>
+
+From the project root, use SQLite’s backup command to capture a consistent copy, including committed changes from a running server.
+
+```sh
+sqlite3 .gravity/gravity.sqlite ".backup gravity-benchmarks.sqlite"
+```
+
+Review saved prompts, transcripts, and patches for credentials or private code before sharing. Attach the reviewed SQLite file to the release as `gravity-benchmarks.sqlite`.
+
+</details>
+
 ## Run a benchmark
 
 1. In **Inputs**, choose a setup prompt revision and a Gravity CLI version. Create a child Input to compare a change against its parent.
