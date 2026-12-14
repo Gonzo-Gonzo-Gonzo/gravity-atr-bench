@@ -9,6 +9,7 @@ const statusNames = {
   evaluating: "Evaluating",
   complete: "Complete",
   failed: "Failed",
+  env_failure: "env failure",
   correct: "Correct", incorrect: "Incorrect", partial: "Partial",
   pass: "Pass",
   fail: "Fail",
@@ -110,6 +111,8 @@ async function deleteRun(id) {
 }
 
 const runFolder = (run) => `.gravity/runs/${run.id}`;
+const runStatus = (run) => activeStatuses.has(run.status) || !run.environment_failure ? run.status : "env_failure";
+const benchmarkRuns = (runs) => runs.filter(run => !run.environment_failure);
 
 function runTable(runs) {
   if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
@@ -121,43 +124,45 @@ function runTable(runs) {
       <td><a href="#runs/${encodeURIComponent(run.id)}">${escape(run.codebase)}</a></td>
       <td>${run.input_id ? `Input #${run.input_id} · CLI ${escape(run.cli_version)} · ` : "Legacy · "}${escape(run.prompt_name)}${run.prompt_revision ? ` <span class="muted small">v${escape(run.prompt_revision)} (#${escape(run.prompt_id)})</span>` : ""}</td>
       <td>${escape(run.model)}</td>
-      <td>${pill(run.status)}</td>
-      <td class="scored">${run.event_counts?.discovered == null ? "-" : run.event_counts.discovery_unknown === run.expected_count ? "Unknown" : `${run.event_counts.discovered}/${run.expected_count}`}</td>
-      <td class="scored">${run.expected_count != null ? `${run.installed_count}/${run.expected_count}` : score(run.installation_score)}</td>
-      <td class="scored">${run.expected_count != null ? `${run.correct_count}/${run.expected_count}` : "—"}</td>
+      <td>${pill(runStatus(run))}</td>
+      <td class="scored">${run.environment_failure || run.event_counts?.discovered == null ? "—" : run.event_counts.discovery_unknown === run.expected_count ? "Unknown" : `${run.event_counts.discovered}/${run.expected_count}`}</td>
+      <td class="scored">${run.environment_failure ? "—" : run.expected_count != null ? `${run.installed_count}/${run.expected_count}` : score(run.installation_score)}</td>
+      <td class="scored">${!run.environment_failure && run.expected_count != null ? `${run.correct_count}/${run.expected_count}` : "—"}</td>
       <td class="muted small">${escape(date(run.created_at))}</td>
       <td class="run-delete-cell">${deleteButton(run)}</td>
     </tr>`).join("")}</tbody></table></div>`;
 }
 
-const grades = ["correct", "partial", "incorrect"];
-
-function gradeChart(counts, compact = false) {
+function gradeChart(counts) {
   if (!counts.installed) return '<span class="muted small">No installations</span>';
+  const grades = Object.hasOwn(counts, "incorrect") ? ["correct", "partial", "incorrect"] : ["correct", "partial"];
   return `<div class="grade-chart">
     <div class="grade-strip" aria-hidden="true">${grades.map(key =>
       `<span class="tone-${key}" style="width:${100 * counts[key] / counts.installed}%"></span>`).join("")}</div>
     <div class="grade-key">${grades.map(key => {
       const percent = score(100 * counts[key] / counts.installed);
-      return `<span title="${statusNames[key]}: ${counts[key]} of ${counts.installed} installed (${percent})"><i class="tone-${key}"></i>${statusNames[key]} <b>${counts[key]}</b>${compact ? "" : ` (${percent})`}</span>`;
+      return `<span title="${statusNames[key]}: ${counts[key]} of ${counts.installed} installed (${percent})"><i class="tone-${key}"></i>${statusNames[key]} <b>${counts[key]}</b> (${percent})</span>`;
     }).join("")}</div></div>`;
 }
 
 function stageChart(counts) {
-  const missing = counts.discovered - counts.installed;
+  const discoveryUnknown = counts.discovery_unknown === counts.expected;
   return `<div class="stage-chart">
     ${["discovered", "installed"].map(key => {
+      if (key === "discovered" && discoveryUnknown) {
+        return '<div class="stage-line"><span>Discovered</span><div class="stage-track"></div><span>Unknown</span></div>';
+      }
       const value = 100 * counts[key] / counts.expected;
       return `<div class="stage-line"><span>${key === "installed" ? "Installed" : "Discovered"}</span>
         <div class="stage-track"><div class="tone-${key}" style="width:${value}%"></div></div>
         <span>${counts[key]}/${counts.expected}</span><b>${score(value)}</b></div>`;
     }).join("")}
-    <small class="muted">${missing} discovered but not installed${counts.discovery_unknown ? ` &middot; ${counts.discovery_unknown} with unknown discovery` : ""}</small>
+    ${counts.discovery_unknown && !discoveryUnknown ? `<small class="muted">${counts.discovery_unknown} with unknown discovery</small>` : ""}
     ${counts.installed ? '<strong class="small">Quality of installed items</strong>' : ""}
     ${gradeChart(counts)}</div>`;
 }
 
-function performance(title, field, runs) {
+function performanceRows(field, runs) {
   const groups = new Map();
   const legacy = [];
   for (const run of runs) {
@@ -170,17 +175,28 @@ function performance(title, field, runs) {
     const name = run[field];
     const row = groups.get(name) || { name, runs: 0, counts: {} };
     row.runs++;
-    for (const key of ["expected", "discovered", "installed", "discovery_unknown", ...grades]) {
+    for (const key of ["expected", "discovered", "installed", "discovery_unknown", "correct", "partial"]) {
       row.counts[key] = (row.counts[key] || 0) + (counts[key] ?? 0);
     }
+    if (Object.hasOwn(counts, "incorrect")) row.counts.incorrect = (row.counts.incorrect || 0) + counts.incorrect;
     groups.set(name, row);
   }
   const rows = [...groups.values()].sort((a,b) => a.name.localeCompare(b.name));
+  const ratings = rows.map(row => `<div class="rating"><strong>${escape(row.name)}</strong>
+    <small>${row.runs} evaluated ${row.runs === 1 ? "run" : "runs"} &middot; includes browser pixel</small>
+    ${stageChart(row.counts)}</div>`).join("");
+  return { ratings, legacy };
+}
+
+function performance(title, field, runs) {
+  const jev = runs.filter(run => run.rubric_version >= 10);
+  const earlier = runs.filter(run => !(run.rubric_version >= 10) && Number.isFinite(run.installation_score));
+  const { ratings } = performanceRows(field, jev);
+  const history = performanceRows(field, earlier);
   return `<section class="card"><h2>${escape(title)}</h2>
-    ${rows.map(row => `<div class="rating"><strong>${escape(row.name)}</strong>
-      <small>${row.runs} evaluated ${row.runs === 1 ? "run" : "runs"} &middot; includes browser pixel</small>
-      ${stageChart(row.counts)}</div>`).join("") || '<p class="muted small">Evaluate a run with the new rubric to see all stages.</p>'}
-    ${legacy.length ? `<details><summary>Earlier scoring &middot; ${legacy.length} runs</summary>${legacyPerformance(title, field, legacy)}</details>` : ""}
+    ${ratings || '<p class="muted small">Evaluate a run with Jev to see scores here.</p>'}
+    ${earlier.length ? `<details><summary>Earlier scoring &middot; ${earlier.length} runs</summary>
+      ${history.ratings}${history.legacy.length ? legacyPerformance(title, field, history.legacy) : ""}</details>` : ""}
   </section>`;
 }
 
@@ -273,10 +289,11 @@ function overview() {
   const runs = state.promptFilter
     ? state.runs.filter((run) => String(run.input_id || `legacy-${run.prompt_id}`) === state.promptFilter)
     : state.runs;
+  const measured = benchmarkRuns(runs);
   return heading("Evaluation overview", "Compare how reliably prompts install tracking across codebases and models.") + `
     ${filter}
-    ${discoveryOverview(runs)}
-    <div class="overview-grid">${performance("Scores by codebase", "codebase", runs)}${performance("Scores by model", "model", runs)}</div>
+    ${discoveryOverview(measured)}
+    <div class="overview-grid">${performance("Scores by codebase", "codebase", measured)}${performance("Scores by model", "model", measured)}</div>
     <section><div class="section-heading"><h2>Recent test runs</h2><a href="#runs" class="small">All test runs</a></div>
     ${runTable(runs.slice(0, 8))}</section>`;
 }
@@ -292,7 +309,6 @@ const progressMetrics = {
   installed: { label: "Event installed", unit: "%", numerator: "installed", denominator: "expected" },
   correct: { label: "Correct", unit: "%", numerator: "correct", denominator: "installed" },
   partial: { label: "Partial", unit: "%", numerator: "partial", denominator: "installed" },
-  incorrect: { label: "Incorrect", unit: "%", numerator: "incorrect", denominator: "installed" },
   missing: { label: "Not installed", unit: "%", numerator: "missing", denominator: "expected" },
   steps: { label: "Steps to completion", unit: "count" },
   install_seconds: { label: "Install time", unit: "s" },
@@ -305,14 +321,9 @@ const branchColors = ["#007e78", "#8148c7", "#b84a21", "#255dcc", "#a83271", "#6
 
 function progressSample(run, key, metric) {
   if (!metric.denominator) return [run.effort?.[key], 1];
-  if (key === "discovered") {
-    const discovery = run.discovery;
-    if (!Array.isArray(discovery?.suggested) || !Array.isArray(discovery.expected)) return [];
-    const suggested = new Set(discovery.suggested);
-    return [discovery.expected.filter(event => suggested.has(event)).length, discovery.expected.length];
-  }
   const counts = run.event_counts;
   if (!counts) return [];
+  if (key === "discovered") return [counts.discovered, counts.expected - (counts.discovery_unknown ?? 0)];
   const numerator = key === "missing" && Number.isFinite(counts.installed)
     ? counts.expected - counts.installed : counts[metric.numerator];
   return [numerator, counts[metric.denominator]];
@@ -407,7 +418,7 @@ function progressChart(points, metric) {
 function progressPage() {
   const title = heading("Progress", "Compare evaluation results across Inputs.");
   if (!state.progressRuns) return title + '<p class="muted loading">Loading evaluation progress…</p>';
-  const runs = state.progressRuns;
+  const runs = benchmarkRuns(state.progressRuns);
   const key = progressSelection.metric;
   const metric = progressMetrics[key];
   const options = Object.entries(progressMetrics).map(([value, item]) => [
@@ -471,11 +482,16 @@ function repoLink(codebase, tail = "") {
 const catalogueFilters = [
   ["businessCategory", "Business category"],
   ["framework", "Framework"],
+  ["platform", "Website platform"],
   ["complexity", "Complexity"],
   ["benchmarkCategory", "Benchmark category"],
   ["repositoryOrigin", "Repository origin"],
 ];
 const catalogueSelection = {};
+
+function ruleList(rules) {
+  return `<ul class="event-rules">${rules.map(rule => `<li>${escape(rule)}</li>`).join("")}</ul>`;
+}
 
 function catalog() {
   const matches = state.catalog.filter((base) => catalogueFilters.every(([field]) => {
@@ -492,19 +508,24 @@ function catalog() {
   }).join("");
   const cards = matches.map((base) => {
       const repo = repoLink(base, `/tree/${encodeURIComponent(base.repoRef)}`);
-      const metadata = [base.businessCategory, base.framework || base.platform, base.complexity, base.benchmarkCategory]
+      const metadata = [base.businessCategory, base.framework, base.complexity, base.benchmarkCategory]
         .filter(Boolean).map(escape).join(" · ");
       return `<article class="card">
         <div class="card-header"><div><h2>${escape(base.name)}</h2>
           <div class="muted small">${metadata}</div>
+          <div class="muted small">Website platform · ${escape(base.platform)}</div>
           ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}
           ${base.repoPath ? `<div class="small mono catalogue-source" title="${escape(base.repoRef)}">${escape(base.repoPath)} · ${escape(base.repoRef.slice(0, 8))}</div>` : ""}</div>
           ${button("Run test", "run-codebase", base.name)}</div>
         <h3>Expected events</h3>
-        <ul class="summary-list">${base.eventRequirements.map(({event, fileHint, instructions}) => {
+        <ul class="summary-list">${base.eventRequirements.map(({event, fileHint, musts = [], mustNots = []}) => {
           const file = fileHint && repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${fileHint.split("/").map(encodeURIComponent).join("/")}`);
           const hint = file ? `<a href="${file}">${escape(fileHint)}</a>` : escape(fileHint);
-          return `<li><strong>${escape(event)}</strong>${hint ? `<div class="small catalogue-source">${hint}</div>` : ""}${instructions ? `<div class="small">${escape(instructions)}</div>` : ""}</li>`;
+          return `<li><strong>${escape(event)}</strong>${hint ? `<div class="small catalogue-source">${hint}</div>` : ""}
+            <details class="event-criteria"><summary>Grading criteria</summary>
+              <strong>MUST</strong>${ruleList(musts)}
+              ${mustNots.length ? `<strong>MUST NOT</strong>${ruleList(mustNots)}` : ""}
+            </details></li>`;
         }).join("")}</ul>
       </article>`;
     }).join("");
@@ -533,6 +554,18 @@ function findingsList(findings) {
 
 function eventScorecard(result) {
   if (!result.event_counts) return findingsList(result.checks);
+  if (result.rubric_version >= 10) {
+    return `<div class="table-wrap"><table><thead><tr>
+      <th scope="col">Expected event</th><th scope="col">Discovered</th><th scope="col">Installed</th>
+      <th scope="col">Correctness</th><th scope="col">Violated MUST NOTs</th></tr></thead>
+      <tbody>${result.checks.map(item => `<tr>
+        <th scope="row">${escape(item.event)}</th>
+        <td>${item.discovered == null ? "Unknown" : item.discovered ? "Yes" : "No"}</td>
+        <td>${item.installed ? "Yes" : "No"}</td>
+        <td>${item.verdict ? pill(item.verdict) : "—"}</td>
+        <td>${item.violated_must_nots?.length ? ruleList(item.violated_must_nots) : "—"}</td>
+      </tr>`).join("")}</tbody></table></div>`;
+  }
   if (result.rubric_version >= 7) {
     return `<div class="table-wrap"><table><thead><tr><th>Expected event</th><th>Discovered</th><th>Installed</th><th>Correctness</th></tr></thead>
       <tbody>${result.checks.map(item => {
@@ -721,18 +754,18 @@ function runDetail(run) {
   if (!run) return '<p class="muted loading">Loading test run…</p>';
   const evidence = run.evidence || {};
   const result = run.result || {};
-  const canEvaluate = Boolean(evidence.gauge_run_id || evidence.transcript || evidence.diff)
-    && !activeStatuses.has(run.status);
+  const canEvaluate = Boolean(run.evidence) && !activeStatuses.has(run.status);
   return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}` : run.prompt_name,
     canEvaluate ? button(run.result ? "Re-evaluate" : "Evaluate run", "evaluate", run.id, "primary") : "")}
     <div class="card">
-      <div class="detail-meta">${pill(run.status)}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
+      <div class="detail-meta">${pill(runStatus(run))}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
         <time class="muted small">${escape(date(run.created_at))}</time>
         <span class="small">Folder <code>${escape(runFolder(run))}</code></span>
         ${deleteButton(run)}
         ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
       </div>
       ${run.error ? `<p class="error">${escape(run.error)}</p>` : ""}
+      ${run.environment_failure ? '<p class="muted small">This run is excluded from benchmark statistics.</p>' : ""}
       <h2 class="spaced">Event scorecard</h2>
       ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
       ${eventScorecard(result)}
@@ -807,7 +840,7 @@ async function refresh() {
     if (page === "progress") {
       state.progressRuns = runs;
       for (const field of ["model", "codebase"]) {
-        const available = new Set(runs.map(run => run[field]));
+        const available = new Set(benchmarkRuns(runs).map(run => run[field]));
         for (const value of progressSelection[field]) {
           if (!available.has(value)) progressSelection[field].delete(value);
         }
@@ -1077,12 +1110,8 @@ document.addEventListener("click", (event) => {
   }
   if (action === "confirm-delete") deleteRun(id);
   if (action === "evaluate") {
-    showEditor("Evaluate test run", `
-      <label>Judge model<select name="model">
-        ${selectOptions([["", "Use the local Codex default"], ...codexModels])}
-      </select></label>
-    `, "Start evaluation", async ({ model }) => {
-      await api(`/api/runs/${encodeURIComponent(id)}/evaluate`, model.trim() ? { model: model.trim() } : {});
+    showEditor("Evaluate test run", '<p>Send this run’s transcript, diff, and exit details to Jev.</p>', "Start evaluation", async () => {
+      await api(`/api/runs/${encodeURIComponent(id)}/evaluate`, {});
       notice("Evaluation queued.");
     });
   }

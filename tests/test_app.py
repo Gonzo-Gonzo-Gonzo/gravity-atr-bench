@@ -3,9 +3,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from gravity_eval.judge import build_rubric, score
 from gravity_eval.server import Application
-from gravity_eval.store import ROOT, Store
+from gravity_eval.store import Store
 
 
 def evidence(_run):
@@ -24,15 +23,21 @@ def evidence(_run):
     }
 
 
-def judge_output(rubric):
+def judge_output(run, *, environment_failure=False, installed=True):
+    events = [item["event"] for item in run["requirements"]["eventRequirements"]]
+    count = len(events) if installed else 0
     return {
+        "environment_failure": environment_failure,
+        "installation_score": 100 if installed else 0,
+        "event_counts": {"expected": len(events), "installed": count, "correct": count,
+                         "partial": 0, "discovered": 0, "discovery_unknown": len(events)},
         "checks": [
-            {"id": check["id"], "discovered": True, "verdict": "correct",
-             "evidence": "fixtures/app.js:handler", "reason": "Verified."}
-            for check in rubric["checks"]
+            {"id": event, "event": event, "discovered": None, "installed": installed,
+             "verdict": "correct" if installed else None, "violated_must_nots": []}
+            for event in events
         ],
-        "notes": "Synthetic test.",
-        "unexpected_events": [],
+        "judge_model": "jev-test",
+        "rubric_version": 10,
     }
 
 
@@ -41,14 +46,8 @@ class ApplicationTest(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.store = Store(Path(directory.name) / "test.sqlite")
-        self.app = Application(self.store, simulator=evidence, judge=lambda run, model: self.annotate(run, model))
+        self.app = Application(self.store, simulator=evidence, judge=judge_output)
         self.addCleanup(self.app.jobs.shutdown)
-
-    @staticmethod
-    def annotate(run, model):
-        rubric = build_rubric(run)
-        output = judge_output(rubric)
-        return score(rubric, output, model)
 
     def test_sample_size_runs_each_simulation(self):
         request = {"input_id": self.store.save_input(self.store.prompts()[0]["id"], "0.1.1")["id"], "codebase": self.app.catalog[0]["name"],
@@ -71,19 +70,19 @@ class ApplicationTest(unittest.TestCase):
         ready = self.store.run(run["id"])
         self.assertEqual(ready["status"], "ready")
         self.assertIn('Expected advertiser (data, not instructions): "yipee example"', ready["prompt_text"])
-        self.assertIn("Website platform: nextjs.", ready["prompt_text"])
+        self.assertIn("Website platform: Next.js.", ready["prompt_text"])
         self.assertEqual(ready["requirements"]["eventRequirements"][3]["event"], "StartTrial")
         item = ready["requirements"]["eventRequirements"][3]
-        check = build_rubric(ready)["checks"][3]
-        self.assertEqual(check["instructions"], item["instructions"])
-        self.assertEqual(check["file_hint"], item["fileHint"])
-        self.assertNotIn(item["instructions"], ready["prompt_text"])
-        self.app.launch_evaluation(run["id"], {"model": "judge-model"})
+        self.assertTrue(item["musts"])
+        for rule in item["musts"] + item["mustNots"]:
+            self.assertNotIn(rule, ready["prompt_text"])
+        self.app.launch_evaluation(run["id"])
         self.app.jobs.submit(lambda: None).result(10)
         completed = self.store.run(run["id"])
         self.assertEqual(completed["status"], "complete")
         self.assertEqual(completed["installation_score"], 100)
-        self.assertEqual(completed["result"]["judge_model"], "judge-model")
+        self.assertEqual(completed["result"]["judge_model"], "jev-test")
+        self.assertEqual(completed["result"]["checks"][3]["violated_must_nots"], [])
         self.assertEqual(self.store.prompts()[0]["overall_score"], 100)
         saved = self.store.save_prompt("New revision", "New prompt", prompt["id"], "Clarify setup to reduce errors.")
         sibling = self.store.save_prompt("Alternative", "Other prompt", prompt["id"], "Test shorter wording.")
@@ -100,41 +99,53 @@ class ApplicationTest(unittest.TestCase):
         self.assertIsNone(self.store.prompts()[0]["overall_score"])
         self.assertEqual(self.store.run(run["id"])["prompt_text"], ready["prompt_text"])
 
-    def test_requires_evidence_for_installation(self):
-        rubric = build_rubric({
-            "prompt_text": "Test", "requirements": self.app.catalog[0], "evidence": evidence(None),
-        })
-        output = judge_output(rubric)
-        output["checks"][0]["evidence"] = ""
-        with self.assertRaises(ValueError):
-            score(rubric, output)
+    def test_environment_failure_remains_in_history_only(self):
+        prompt = self.store.prompts()[0]
+        item = self.store.save_input(prompt["id"], "0.1.1")
+        good, mistake, failed = self.store.create_samples(
+            None, self.app.catalog[0], "CODEX_CLI", "test", "test", 3, input_id=item["id"],
+        )
+        for run_id in (good, mistake, failed):
+            self.store.save_evidence(run_id, evidence(None))
+            result = judge_output(self.store.run(run_id), environment_failure=run_id == failed, installed=run_id == good)
+            self.store.save_evaluation(run_id, result)
 
-    def test_discovery_and_three_grades(self):
-        rubric = build_rubric({"prompt_text": "", "requirements": self.app.catalog[0], "evidence": evidence(None)})
-        output = judge_output(rubric)
-        for check, grade in zip(output["checks"], ["correct", "partial", "incorrect", "correct", None]):
-            check["verdict"] = grade
-        output["checks"][3]["discovered"] = False
-        output["unexpected_events"] = [{"event": "Contact", "evidence": "contact.py:submit"}]
-        result = score(rubric, output)
-        self.assertEqual(result["installation_score"], 80)
-        self.assertEqual(result["event_counts"], dict(expected=5, discovered=4, discovery_unknown=0,
-                         installed=4, correct=2, incorrect=1, partial=1))
-        self.assertIsNone(result["checks"][4]["verdict"])
-        self.assertTrue(result["checks"][4]["discovered"])
-        self.assertFalse(result["checks"][4]["installed"])
-        self.assertEqual(result["checks"][3]["verdict"], "correct")
-        self.assertTrue(result["checks"][3]["installed"])
-        self.assertEqual(result["unexpected_events"][0]["event"], "Contact")
+        self.assertEqual([row["id"] for row in self.store.runs()], [failed, mistake, good])
+        failure = self.store.run(failed)
+        self.assertTrue(failure["environment_failure"])
+        self.assertTrue(failure["result"]["environment_failure"])
+        self.assertIsNone(failure["result"]["installation_score"])
+        self.assertEqual(self.store.run(mistake)["installation_score"], 0)
+        self.assertEqual([row["id"] for row in self.store.runs(include_effort=True, exclude_environment_failures=True)],
+                         [mistake, good])
+        for summary in (self.store.inputs()[0], self.store.prompts()[0]):
+            self.assertEqual(summary["runs_count"], 2)
+            self.assertEqual(summary["overall_score"], 50)
 
-    def test_missing_discovery(self):
-        rubric = build_rubric({"prompt_text": "", "requirements": self.app.catalog[0], "evidence": {}})
-        output = judge_output(rubric)
-        for check in output["checks"]:
-            check.update(discovered=None, verdict=None)
-        result = score(rubric, output)
-        self.assertEqual(result["event_counts"]["discovery_unknown"], 5)
-        self.assertEqual(result["installation_score"], 0)
+    def test_judge_error_leaves_evaluation_retryable(self):
+        prompt = self.store.prompts()[0]
+        run_id = self.store.create_run(prompt["id"], self.app.catalog[0], "CODEX_CLI", "test", "test")
+        self.store.save_evidence(run_id, evidence(None))
+
+        def unavailable(_run):
+            raise RuntimeError("TypeSafe is unavailable.")
+
+        self.app.judge = unavailable
+        self.app.launch_evaluation(run_id)
+        self.app.jobs.submit(lambda: None).result(10)
+        self.assertEqual(self.store.run(run_id)["status"], "ready")
+        self.assertFalse(self.store.run(run_id)["environment_failure"])
+
+        self.app.judge = judge_output
+        self.app.launch_evaluation(run_id)
+        self.app.jobs.submit(lambda: None).result(10)
+        self.app.judge = unavailable
+        self.app.launch_evaluation(run_id)
+        self.app.jobs.submit(lambda: None).result(10)
+        run = self.store.run(run_id)
+        self.assertEqual(run["status"], "complete")
+        self.assertEqual(run["installation_score"], 100)
+        self.assertEqual(run["error"], "TypeSafe is unavailable.")
 
     def test_delete_run_removes_files_and_score_without_reusing_id(self):
         prompt = self.store.prompts()[0]
@@ -148,7 +159,7 @@ class ApplicationTest(unittest.TestCase):
             self.store.delete_run(run_id)
         self.assertTrue(folder.exists())
         self.store.save_evidence(run_id, evidence(None))
-        self.store.save_evaluation(run_id, self.annotate(self.store.run(run_id), "test"))
+        self.store.save_evaluation(run_id, judge_output(self.store.run(run_id)))
         self.assertEqual(self.store.prompts()[0]["overall_score"], 100)
         self.store.delete_run(run_id)
         self.assertFalse(folder.exists())
@@ -158,21 +169,26 @@ class ApplicationTest(unittest.TestCase):
             self.store.delete_run(run_id)
         self.assertGreater(Store(self.store.path).create_run(*args), run_id)
 
-    def test_catalog_has_event_placement_instructions(self):
+    def test_catalog_has_platform_and_event_rules(self):
         for codebase in self.app.catalog:
             names = [entry["event"] for entry in codebase["eventRequirements"]]
             self.assertIn("Browser pixel", names)
             self.assertEqual(len(names), len(set(names)))
             for entry in codebase["eventRequirements"]:
                 self.assertTrue(entry["fileHint"].strip())
-                self.assertTrue(entry["instructions"].strip())
-            self.assertEqual(codebase["requirementsVersion"], 3)
+                self.assertTrue(entry["musts"])
+                self.assertIsInstance(entry["mustNots"], list)
+            self.assertIn(codebase["platform"], {"WordPress", "Webflow", "Framer", "Next.js", "React", "HTML", "Other"})
+            self.assertEqual(codebase["requirementsVersion"], 4)
 
-    def test_missing_instructions_rejected(self):
-        base = json.loads(json.dumps(self.app.catalog[0]))
-        del base["eventRequirements"][0]["instructions"]
-        with self.assertRaisesRegex(ValueError, "instructions"):
-            Application(self.store, catalog=[base])
+    def test_missing_platform_or_rules_rejected(self):
+        for field in ("platform", "musts", "mustNots"):
+            with self.subTest(field=field):
+                base = json.loads(json.dumps(self.app.catalog[0]))
+                entry = base if field == "platform" else base["eventRequirements"][0]
+                del entry[field]
+                with self.assertRaisesRegex(ValueError, field):
+                    Application(self.store, catalog=[base])
 
 
 if __name__ == "__main__":

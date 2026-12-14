@@ -1,129 +1,56 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Stored evaluation result",
+  "title": "Stored Jev evaluation result",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "installation_score",
-    "checks",
-    "notes",
-    "judge_model",
-    "rubric_version",
-    "unexpected_events",
-    "event_counts"
-  ],
+  "required": ["installation_score", "checks", "judge_model", "rubric_version", "environment_failure", "event_counts"],
   "properties": {
     "installation_score": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 0,
       "maximum": 100,
-      "description": "Installed expected items divided by total expected items, as a percentage."
+      "description": "Percentage of expected items installed. Null for an environment failure or an empty checklist."
     },
     "checks": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "id",
-          "verdict",
-          "reason",
-          "evidence",
-          "event",
-          "expected"
-        ],
+        "required": ["id", "event", "discovered", "installed", "verdict", "violated_must_nots"],
         "properties": {
-          "id": {
-            "type": "string",
-            "description": "Exact check ID from the supplied rubric."
-          },
-          "verdict": {
-            "type": "string",
-            "enum": [
-              "pass",
-              "fail",
-              "unverified",
-              "not_applicable"
-            ]
-          },
-          "reason": {
-            "type": "string",
-            "description": "Concise rationale grounded in available evidence."
-          },
-          "evidence": {
-            "type": "string",
-            "description": "File and symbol, trace sequence, or observed payload. Empty when no evidence is available."
-          },
-          "event": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "expected": {
-            "type": "string",
-            "description": "Expected tested behavior."
+          "id": {"type": "string"},
+          "event": {"type": "string"},
+          "discovered": {"type": ["boolean", "null"]},
+          "installed": {"type": "boolean"},
+          "verdict": {"enum": ["correct", "partial", null]},
+          "violated_must_nots": {
+            "type": "array",
+            "items": {"type": "string"}
           }
-        }
+        },
+        "if": {"properties": {"installed": {"const": true}}},
+        "then": {"properties": {"verdict": {"enum": ["correct", "partial"]}}},
+        "else": {"properties": {"verdict": {"type": "null"}}}
       }
     },
-    "notes": {
-      "type": "string",
-      "description": "Major blockers and limitations of the available evidence."
-    },
-    "judge_model": {
-      "type": "string",
-      "description": "Selected local Codex model or default."
-    },
-    "rubric_version": {
-      "type": "integer",
-      "minimum": 1
-    },
-    "unexpected_events": {
-      "type": "array",
-      "description": "Additional installed Gravity events outside the expected list.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "event",
-          "evidence"
-        ],
-        "properties": {
-          "event": {
-            "type": "string"
-          },
-          "evidence": {
-            "type": "string"
-          }
-        }
-      }
-    },
+    "judge_model": {"type": "string", "minLength": 1},
+    "rubric_version": {"type": "integer", "minimum": 10},
+    "environment_failure": {"type": "boolean"},
     "event_counts": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "expected",
-        "installed",
-        "correct"
-      ],
+      "required": ["expected", "installed", "correct", "partial", "discovered", "discovery_unknown"],
       "properties": {
-        "expected": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "installed": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "correct": {
-          "type": "integer",
-          "minimum": 0
-        }
+        "expected": {"$ref": "#/$defs/count"},
+        "installed": {"$ref": "#/$defs/count"},
+        "correct": {"$ref": "#/$defs/count"},
+        "partial": {"$ref": "#/$defs/count"},
+        "discovered": {"$ref": "#/$defs/count"},
+        "discovery_unknown": {"$ref": "#/$defs/count"}
       }
     }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0}
   }
 }

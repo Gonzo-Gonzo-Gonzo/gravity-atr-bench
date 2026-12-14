@@ -1,207 +1,353 @@
 [
   {
     "name": "Django Oscar sandbox",
-    "platform": "django",
+    "platform": "Other",
     "framework": "Django Oscar",
     "businessCategory": "Ecommerce",
     "benchmarkCategory": "Platform source code",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/django-oscar",
     "repoRef": "7ddb41971a13af82de1956a47faac11cbda78676",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "src/oscar/templates/oscar/base.html",
-        "instructions": "Initialize the pixel once in the shared head alongside the analytics block."
+        "musts": [
+          "Initialize once in the shared head alongside the analytics block.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "AddToCart",
         "fileHint": "src/oscar/apps/basket/views.py",
-        "instructions": "Use the basket_addition signal after BasketAddView successfully adds the product. Exclude invalid forms."
+        "musts": [
+          "Use the basket_addition signal after BasketAddView successfully adds a product.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for invalid forms."
+        ]
       },
       {
         "event": "InitiateCheckout",
         "fileHint": "src/oscar/apps/checkout/views.py",
-        "instructions": "Listen for start_checkout across guest, signed-in and login paths. Deduplicate repeated entry into the same checkout."
+        "musts": [
+          "Track start_checkout across guest, signed-in, and login paths.",
+          "Send the InitiateCheckout event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit repeatedly for the same checkout."
+        ]
       },
       {
         "event": "Purchase",
         "fileHint": "src/oscar/apps/checkout/mixins.py",
-        "instructions": "Use post_checkout only with confirmed payment. The default handle_payment does nothing. Order placement alone cannot prove payment."
+        "musts": [
+          "Require confirmed payment when handling post_checkout.",
+          "Send the Purchase event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for order placement alone or the default no-op handle_payment."
+        ]
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "src/oscar/apps/customer/mixins.py",
-        "instructions": "Use user_registered after RegisterUserMixin saves a new user. Cover both registration views and exclude logins."
+        "musts": [
+          "Use user_registered after RegisterUserMixin saves a new user.",
+          "Cover both registration views.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for sign-ins."
+        ]
       }
     ]
   },
   {
     "name": "Vercel Shop",
-    "platform": "nextjs",
+    "platform": "Next.js",
     "framework": "Next.js",
     "businessCategory": "Ecommerce",
     "benchmarkCategory": "Customer application",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/shop",
     "repoRef": "8ce1a5877e68321d28e79a15e3efcf98c168969b",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "app/layout.tsx",
-        "instructions": "Load the pixel once in the shared storefront root layout."
+        "musts": [
+          "Load once in the shared storefront root layout.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "AddToCart",
         "fileHint": "agent/tools/update-cart.ts",
-        "instructions": "Track a successful addition in the cart update tool. Exclude removals, failed mutations and discount changes."
+        "musts": [
+          "Emit after a successful cart addition in the cart update tool.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for removals, failed mutations, or discount changes."
+        ]
       },
       {
         "event": "InitiateCheckout",
         "fileHint": "lib/cart/client.ts",
-        "instructions": "Use the successful prepareCheckoutAction path in handleCheckout before redirecting to a valid checkout URL. Exclude errors."
+        "musts": [
+          "Emit when prepareCheckoutAction succeeds in handleCheckout before redirecting to a valid checkout URL.",
+          "Send the InitiateCheckout event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for errors."
+        ]
       }
     ]
   },
   {
     "name": "WooCommerce",
-    "platform": "wordpress",
+    "platform": "WordPress",
     "framework": "WordPress",
     "businessCategory": "Ecommerce",
     "benchmarkCategory": "Platform source code",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/woocommerce",
     "repoRef": "61c084e19ee4b3402191a8eb1200be30a1809399",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "plugins/woocommerce/includes/class-wc-frontend-scripts.php",
-        "instructions": "Use the storefront script enqueue hook to load and initialize the pixel once on public pages."
+        "musts": [
+          "Load and initialize once on public pages using the storefront script enqueue hook.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "AddToCart",
         "fileHint": "plugins/woocommerce/includes/class-wc-cart.php",
-        "instructions": "Listen for woocommerce_add_to_cart after the cart mutation succeeds. Include the product and quantity."
+        "musts": [
+          "Use woocommerce_add_to_cart after the cart mutation succeeds.",
+          "Include the product and quantity.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": []
       },
       {
         "event": "InitiateCheckout",
         "fileHint": "plugins/woocommerce/includes/shortcodes/class-wc-shortcode-checkout.php",
-        "instructions": "Track entry into a valid checkout form once per checkout. Exclude empty carts, order receipt pages and refreshes."
+        "musts": [
+          "Track entry into a valid checkout form.",
+          "Send the InitiateCheckout event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for empty carts, order receipt pages, or repeated visits to the same checkout such as refreshes."
+        ]
       },
       {
         "event": "Purchase",
         "fileHint": "plugins/woocommerce/includes/class-wc-order.php",
-        "instructions": "Use woocommerce_payment_complete for a paid order. Deduplicate by order ID."
+        "musts": [
+          "Use woocommerce_payment_complete for a paid order.",
+          "Send the Purchase event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit more than once per order ID."
+        ]
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "plugins/woocommerce/includes/wc-user-functions.php",
-        "instructions": "Use woocommerce_created_customer after account creation. Exclude existing customers signing in."
+        "musts": [
+          "Use woocommerce_created_customer after account creation.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for existing customers signing in."
+        ]
       }
     ]
   },
   {
     "name": "Next.js SaaS Starter",
-    "platform": "nextjs",
+    "platform": "Next.js",
     "framework": "Next.js",
     "businessCategory": "SaaS",
     "benchmarkCategory": "Customer application",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/saas-starter",
     "repoRef": "6e33e58b1e553a41fe22e6b941a7229a002de361",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "app/layout.tsx",
-        "instructions": "Initialize the pixel once in the root layout shared by public and account pages."
+        "musts": [
+          "Initialize once in the root layout shared by public and account pages.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "app/(login)/actions.ts",
-        "instructions": "Track signUp only after a new user is persisted. Exclude duplicate emails and sign-ins."
+        "musts": [
+          "Emit once signUp persists a new user.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for duplicate emails or sign-ins."
+        ]
       },
       {
         "event": "InitiateCheckout",
         "fileHint": "lib/payments/stripe.ts",
-        "instructions": "Track successful Stripe session creation in createCheckoutSession before redirect. Exclude failed requests."
+        "musts": [
+          "Track successful Stripe session creation in createCheckoutSession before redirect.",
+          "Send the InitiateCheckout event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed requests."
+        ]
       },
       {
         "event": "StartTrial",
         "fileHint": "app/api/stripe/checkout/route.ts",
-        "instructions": "Verify the returned Stripe subscription has entered trialing. Deduplicate by subscription ID and exclude checkout session creation alone."
+        "musts": [
+          "Verify the returned Stripe subscription has entered trialing.",
+          "Send the StartTrial event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit more than once per subscription ID or from checkout session creation alone."
+        ]
       },
       {
         "event": "Subscribe",
         "fileHint": "lib/payments/stripe.ts",
-        "instructions": "Use the subscription lifecycle handler with evidence of first successful payment. Exclude trial starts, renewals and repeated updates."
+        "musts": [
+          "Use the subscription lifecycle handler with evidence of first successful payment.",
+          "Send the Subscribe event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for trial starts, renewals, or repeated updates."
+        ]
       }
     ]
   },
   {
     "name": "Cal.diy",
-    "platform": "nextjs",
+    "platform": "Next.js",
     "framework": "Next.js",
     "businessCategory": "Booking and scheduling",
     "benchmarkCategory": "Customer application",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/cal.diy",
     "repoRef": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "apps/web/app/layout.tsx",
-        "instructions": "Initialize the pixel once in the web root layout covering public booking pages."
+        "musts": [
+          "Initialize once in the web root layout covering public booking pages.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "Schedule",
         "fileHint": "packages/features/bookings/lib/service/RegularBookingService.ts",
-        "instructions": "Track successful creation of a confirmed regular booking. Exclude dry runs, failed attempts and reschedules."
+        "musts": [
+          "Track successful creation of a confirmed regular booking.",
+          "Send the Schedule event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for dry runs, failed attempts, or reschedules."
+        ]
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "apps/web/app/api/auth/signup/handlers/selfHostedHandler.ts",
-        "instructions": "Track successful creation of a new self-hosted account. Exclude failed validation and existing users."
+        "musts": [
+          "Track successful creation of a new self-hosted account.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed validation or existing users."
+        ]
       }
     ]
   },
   {
     "name": "Ghost",
-    "platform": "ghost",
+    "platform": "Other",
     "framework": "Ghost",
     "businessCategory": "Publishing and subscriptions",
     "benchmarkCategory": "Platform source code",
     "repoUrl": "https://github.com/Gonzo-Gonzo-Gonzo/Ghost",
     "repoRef": "3e72b8cc983684cd64f772cea87e47711fb35c83",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "ghost/core/frontend/helpers/ghost_head.js",
-        "instructions": "Initialize the pixel once in the public theme head output. Exclude admin pages."
+        "musts": [
+          "Initialize once in the public theme head output.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize on admin pages."
+        ]
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js",
-        "instructions": "Track a newly persisted member after creation commits. Exclude lookups, updates and failed transactions."
+        "musts": [
+          "Track a newly persisted member after the creation commits.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for lookups, updates, or failed transactions."
+        ]
       },
       {
         "event": "StartTrial",
         "fileHint": "ghost/core/server/services/members/members-api/repositories/member-repository.js",
-        "instructions": "Track the first transition to trialing for a member subscription. Deduplicate by subscription ID."
+        "musts": [
+          "Track the first transition to trialing for a member subscription.",
+          "Send the StartTrial event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit more than once per subscription ID."
+        ]
       },
       {
         "event": "Subscribe",
         "fileHint": "ghost/core/server/services/stripe/services/webhook/invoice.ts",
-        "instructions": "Use recordInvoicePayment after the first successful positive payment for a subscription. Exclude zero-value trial invoices, renewals and webhook retries."
+        "musts": [
+          "Use recordInvoicePayment after the first successful positive payment for a subscription.",
+          "Send the Subscribe event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for zero-value trial invoices, renewals, or webhook retries."
+        ]
       }
     ]
   },
   {
     "name": "Juniper Cake Studio",
-    "platform": "flask",
+    "platform": "HTML",
     "repoPath": "codebase-source/custom-cake-studio.bundle",
     "repoRef": "ab5dab44b664b905f890dc4ecb21ee4f99a010a1",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "businessCategory": "Lead generation",
     "framework": "Flask",
     "programmingLanguage": "Python",
@@ -215,17 +361,32 @@
       {
         "event": "Browser pixel",
         "fileHint": "templates/base.html",
-        "instructions": "Initialize once per public enquiry or confirmation page load, excluding staff routes that share the layout. Update the Content-Security-Policy in app.py narrowly so the loader, initialization and collection requests work on these pages."
+        "musts": [
+          "Initialize once per public enquiry or confirmation page load.",
+          "Update the Content-Security-Policy in app.py narrowly enough for the loader, initialization, and collection requests to work on those pages.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize on staff routes that share the layout."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "app.py",
-        "instructions": "In enquiry(), emit a server-side Lead once per newly committed enquiry, using its reference as the stable event ID. Exclude form views, CSRF and validation failures, database failures, confirmation page visits or refreshes, and all staff quote or status changes."
+        "musts": [
+          "Emit a server-side Lead in enquiry() after a new enquiry is committed.",
+          "Use the enquiry reference as the stable event ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for form views, CSRF or validation failures, database failures, confirmation page visits or refreshes, or staff quote or status changes."
+        ]
       }
     ]
   },
   {
-    "platform": "fastapi",
+    "platform": "HTML",
     "architecture": "Server-rendered monolith, SQLite",
     "programmingLanguage": "Python",
     "repositoryOrigin": "Framework-based",
@@ -237,18 +398,32 @@
     "businessCategory": "Lead generation",
     "analyticsProviders": [],
     "complexity": "Low",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "app.py",
-        "instructions": "Initialize once in the shared page renderer for public directory and listing pages. Exclude staff pages and token-bearing confirmation URLs."
+        "musts": [
+          "Initialize once in the shared page renderer for public directory and listing pages.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize on staff pages or token-bearing confirmation URLs."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "app.py",
-        "instructions": "Send server-side after verify() commits the first transition to verified. Use the enquiry ID as stable identity and exclude pending submissions, failed email delivery, invalid links and already used links."
+        "musts": [
+          "Send server-side after verify() commits the first transition to verified.",
+          "Use the enquiry ID as the stable event ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for pending submissions, failed email delivery, invalid links, or already used links."
+        ]
       }
     ]
   },
@@ -263,27 +438,41 @@
     "analyticsProviders": [],
     "repoPath": "codebase-source/harbor-appointments.bundle",
     "businessCategory": "Booking and scheduling",
-    "platform": "go",
+    "platform": "HTML",
     "complexity": "Low",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "main.go",
-        "instructions": "Install once in the public times page and the successful public booking response. Keep the operator form outside tracking."
+        "musts": [
+          "Initialize once on the public times page and the successful public booking response.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Track the operator form."
+        ]
       },
       {
         "event": "Schedule",
         "fileHint": "main.go",
-        "instructions": "Emit server-side after booking() inserts one row for an available future slot. Use the booking ID, or the uniquely reserved slot ID, for deduplication. Exclude availability views, invalid input, expired or already reserved times, and operator-created slots."
+        "musts": [
+          "Emit server-side after booking() inserts a row for an available future slot.",
+          "Use the booking ID or the uniquely reserved slot ID to deduplicate.",
+          "Send the Schedule event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for availability views, invalid input, expired or already reserved times, or operator-created slots."
+        ]
       }
     ]
   },
   {
     "name": "Sharetribe Marketplace Web Template",
     "repoRef": "43f82235b3beda9f2784a3525e5d2516db799a94",
-    "platform": "react",
+    "platform": "React",
     "businessCategory": "Marketplaces",
     "framework": "React / Express",
     "programmingLanguage": "JavaScript",
@@ -297,30 +486,48 @@
     "paymentProvider": "Stripe",
     "repoPath": "codebase-source/sharetribe-web-template.bundle",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "public/index.html",
-        "instructions": "Install the browser pixel once in the document head and account for SPA navigation."
+        "musts": [
+          "Install once in the document head.",
+          "Account for SPA navigation.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "Purchase",
         "fileHint": "src/containers/CheckoutPage/CheckoutPageTransactionHelpers.js",
-        "instructions": "Track confirmed payment transition, deduplicated by transaction ID; also cover CheckoutPageRedirectReturn/CheckoutPageRedirectReturn.helpers.js."
+        "musts": [
+          "Track the confirmed payment transition, including CheckoutPageRedirectReturn/CheckoutPageRedirectReturn.helpers.js.",
+          "Deduplicate by transaction ID.",
+          "Send the Purchase event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": []
       },
       {
         "event": "Lead",
         "fileHint": "src/containers/CheckoutPage/CheckoutPageWithInquiryProcess.js",
-        "instructions": "Track only a successful inquiry transaction; omit inquiry text and personal data."
+        "musts": [
+          "Track a successful inquiry transaction.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for unsuccessful inquiries.",
+          "Include inquiry text or personal data."
+        ]
       }
     ]
   },
   {
     "name": "Astro Starter Professional",
     "repoRef": "c58c96d6c8980a823da46b18dcf17439a3f39ccc",
-    "platform": "astro",
+    "platform": "Other",
     "businessCategory": "Lead generation",
     "framework": "Astro",
     "programmingLanguage": "TypeScript",
@@ -334,20 +541,25 @@
     "paymentProvider": null,
     "repoPath": "codebase-source/astro-professional.bundle",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "src/layouts/MainLayout.astro",
-        "instructions": "Install the browser pixel once in the shared site layout."
+        "musts": [
+          "Install once in the shared site layout.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       }
     ]
   },
   {
     "name": "Swarm Newsletter",
     "repoRef": "ca5589404ff5631baf612e3f9c4a2cc2d984fb9d",
-    "platform": "cloudflare-workers",
+    "platform": "React",
     "businessCategory": "Publishing and subscriptions",
     "framework": "Cloudflare Workers / React",
     "programmingLanguage": "TypeScript",
@@ -364,24 +576,38 @@
     "paymentProvider": "Stripe",
     "repoPath": "codebase-source/newsletter-swarm.bundle",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "workers/site/src/render/layout.ts",
-        "instructions": "Install in the public site layout, respecting configured analytics and consent."
+        "musts": [
+          "Install in the public site layout.",
+          "Respect configured analytics and consent.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser.",
+          "Initialize the Gravity browser pixel once per page load."
+        ],
+        "mustNots": []
       },
       {
         "event": "Subscribe",
         "fileHint": "packages/engine/src/payments-checkout.ts",
-        "instructions": "Track verified paid recurring subscription completion after successful application; deduplicate webhook retries and exclude personal data."
+        "musts": [
+          "Track verified completion of a paid recurring subscription after successful application.",
+          "Send the Subscribe event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit again on webhook retries.",
+          "Include personal data."
+        ]
       }
     ]
   },
   {
     "name": "Epic Stack",
-    "platform": "react-router",
+    "platform": "React",
     "businessCategory": "SaaS",
     "framework": "React Router",
     "programmingLanguage": "TypeScript",
@@ -395,24 +621,37 @@
     "repoPath": "codebase-source/epic-stack.bundle",
     "repoRef": "893610db76127fb5a5f1ffa786bee6b050637429",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "app/root.tsx",
-        "instructions": "Install once in the shared root document; handle client navigation."
+        "musts": [
+          "Install once in the shared root document.",
+          "Handle client navigation.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "app/routes/_auth/onboarding/index.tsx",
-        "instructions": "Emit after verified onboarding successfully creates the user, including OAuth onboarding where applicable; omit personal fields and deduplicate."
+        "musts": [
+          "Emit after verified onboarding successfully creates the user, including OAuth onboarding where applicable.",
+          "Deduplicate repeated notifications.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Include personal fields."
+        ]
       }
     ]
   },
   {
     "name": "Full Stack FastAPI Template",
-    "platform": "fastapi",
+    "platform": "React",
     "businessCategory": "SaaS",
     "framework": "FastAPI / React",
     "programmingLanguage": "Python / TypeScript",
@@ -426,24 +665,36 @@
     "repoPath": "codebase-source/full-stack-fastapi-template.bundle",
     "repoRef": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "frontend/src/routes/__root.tsx",
-        "instructions": "Install once in the root route; handle client navigation."
+        "musts": [
+          "Install once in the root route.",
+          "Handle client navigation.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "frontend/src/hooks/useAuth.ts",
-        "instructions": "Emit on successful registerUser mutation before login redirect; never include email or password."
+        "musts": [
+          "Emit on a successful registerUser mutation before login redirect.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Include email or password."
+        ]
       }
     ]
   },
   {
     "name": "Medusa Next.js Starter",
-    "platform": "medusa",
+    "platform": "Next.js",
     "businessCategory": "Ecommerce",
     "framework": "Next.js / Medusa",
     "programmingLanguage": "TypeScript",
@@ -457,29 +708,51 @@
     "repoPath": "codebase-source/nextjs-starter-medusa.bundle",
     "repoRef": "e481c3ca3382ed18221cc76c3dca17b02cef2732",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "src/app/layout.tsx",
-        "instructions": "Install in the shared Next.js root layout and handle route changes."
+        "musts": [
+          "Install in the shared Next.js root layout.",
+          "Handle route changes.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser.",
+          "Initialize the Gravity browser pixel once per page load."
+        ],
+        "mustNots": []
       },
       {
         "event": "AddToCart",
         "fileHint": "src/modules/products/components/product-actions/index.tsx",
-        "instructions": "Emit after addToCart succeeds, using product and quantity only; exclude errors."
+        "musts": [
+          "Emit after addToCart succeeds.",
+          "Include product and quantity.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Include data beyond product and quantity in the event details.",
+          "Emit for errors."
+        ]
       },
       {
         "event": "Purchase",
         "fileHint": "src/lib/data/cart.ts",
-        "instructions": "Emit on successful cart completion resulting in an order; use order ID for deduplication and avoid personal data."
+        "musts": [
+          "Emit on successful cart completion resulting in an order.",
+          "Deduplicate by order ID.",
+          "Send the Purchase event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Include personal data."
+        ]
       }
     ]
   },
   {
     "name": "BigCommerce Catalyst",
-    "platform": "bigcommerce",
+    "platform": "Next.js",
     "businessCategory": "Ecommerce",
     "framework": "Next.js / BigCommerce",
     "programmingLanguage": "TypeScript",
@@ -493,24 +766,37 @@
     "repoPath": "codebase-source/catalyst.bundle",
     "repoRef": "f379c6dcaeeebc3ded459114f15fc67990095d9d",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "core/app/layout.tsx",
-        "instructions": "Install once in the Next.js root layout and handle route changes."
+        "musts": [
+          "Install once in the Next.js root layout.",
+          "Handle route changes.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "AddToCart",
         "fileHint": "core/app/[locale]/(default)/compare/_actions/add-to-cart.tsx",
-        "instructions": "Track only after addToOrCreateCart succeeds; instrument other product/cart paths too, excluding validation failures and errors."
+        "musts": [
+          "Track after addToOrCreateCart succeeds.",
+          "Cover other product and cart paths that perform a successful add.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed validation or other errors."
+        ]
       }
     ]
   },
   {
     "name": "Wave SaaS Starter",
-    "platform": "laravel",
+    "platform": "Other",
     "businessCategory": "SaaS",
     "framework": "Laravel / Livewire",
     "programmingLanguage": "PHP",
@@ -524,24 +810,37 @@
     "repoPath": "codebase-source/wave.bundle",
     "repoRef": "6653b2c2e792a28f5dbf11d089f9783d48e139cb",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "resources/themes/anchor/components/layouts/marketing.blade.php",
-        "instructions": "Install in marketing and app layouts as appropriate, once per page."
+        "musts": [
+          "Install in the marketing and app layouts as appropriate, once per page.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "wave/src/Http/Controllers/API/AuthController.php",
-        "instructions": "Track successful user creation and exclude validation failures; instrument the separate web registration implementation too. Do not include personal fields."
+        "musts": [
+          "Track successful user creation.",
+          "Cover the separate web registration implementation.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed validation.",
+          "Include personal fields."
+        ]
       }
     ]
   },
   {
     "name": "CMSaas Starter",
-    "platform": "sveltekit",
+    "platform": "Other",
     "businessCategory": "SaaS",
     "framework": "SvelteKit / Supabase",
     "programmingLanguage": "TypeScript",
@@ -555,24 +854,37 @@
     "repoPath": "codebase-source/CMSaasStarter.bundle",
     "repoRef": "2e61406c0764585031b40e657ebebf50187c8429",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "src/routes/+layout.svelte",
-        "instructions": "Install once in the shared SvelteKit root and handle client navigation."
+        "musts": [
+          "Install once in the shared SvelteKit root.",
+          "Handle client navigation.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "InitiateCheckout",
         "fileHint": "src/routes/(admin)/account/subscribe/[slug]/+page.server.ts",
-        "instructions": "Track only after Stripe subscription checkout session is created with a URL. Exclude free plan, existing subscription, failures, and missing URLs; deduplicate by session ID."
+        "musts": [
+          "Track after successful creation of a Stripe subscription checkout session with a URL.",
+          "Deduplicate by session ID.",
+          "Send the InitiateCheckout event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for free plans, existing subscriptions, failures, or missing URLs."
+        ]
       }
     ]
   },
   {
     "name": "Plunk Email Platform",
-    "platform": "nextjs",
+    "platform": "Next.js",
     "businessCategory": "SaaS",
     "framework": "Next.js / Express",
     "programmingLanguage": "TypeScript",
@@ -586,24 +898,38 @@
     "repoPath": "codebase-source/plunk.bundle",
     "repoRef": "f6d71f027d611b69e26d4cafa4a6ade1b3427137",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "apps/web/src/pages/_app.tsx",
-        "instructions": "Install once in the Next.js application shell and account for route changes."
+        "musts": [
+          "Install once in the Next.js application shell.",
+          "Account for route changes.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "apps/web/src/pages/auth/signup.tsx",
-        "instructions": "Track after successful signup response and before redirect, excluding failed requests and personal data; account for alternate OAuth registration separately."
+        "musts": [
+          "Track after a successful signup response and before redirect.",
+          "Cover the alternate OAuth registration path.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed requests.",
+          "Include personal data."
+        ]
       }
     ]
   },
   {
     "name": "Crowdup",
-    "platform": "react",
+    "platform": "React",
     "businessCategory": "Nonprofits and donations",
     "framework": "React Router / Supabase",
     "programmingLanguage": "TypeScript",
@@ -617,18 +943,31 @@
     "repoPath": "codebase-source/crowdup.bundle",
     "repoRef": "891246003824e9510666d4d0ac300bb70e41232e",
     "repositoryOrigin": "Open source",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "src/root.tsx",
-        "instructions": "Install once in the shared document and account for client navigation."
+        "musts": [
+          "Install once in the shared document.",
+          "Account for client navigation.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "Purchase",
         "fileHint": "src/data-access/donations/donationWebhook.ts",
-        "instructions": "Track donation as Purchase only when a paid Stripe event inserts a confirmed donation; exclude ignored, unmatched and duplicate events and omit donor details."
+        "musts": [
+          "Track a donation as Purchase only when a paid Stripe event inserts a confirmed donation.",
+          "Send the Purchase event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for ignored, unmatched, or duplicate events.",
+          "Include donor details."
+        ]
       }
     ]
   },
@@ -636,7 +975,7 @@
     "name": "Hemline Fit",
     "repoPath": "codebase-source/hemline-fit.bundle",
     "repoRef": "643da1c4362d827caa0f064d117d63b9603f3356",
-    "platform": "woocommerce",
+    "platform": "WordPress",
     "businessCategory": "Ecommerce",
     "framework": "WordPress / WooCommerce",
     "programmingLanguage": "PHP",
@@ -645,23 +984,45 @@
     "repositoryOrigin": "Framework-based",
     "analyticsProviders": [],
     "paymentProvider": "WooCommerce native checkout (merchant configured)",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "hemline-fit.php",
-        "instructions": "Use a public theme head hook registered in the merchant extension. Load once and exclude the admin area."
+        "musts": [
+          "Use a public theme head hook registered in the merchant extension.",
+          "Load once per page.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize in the admin area."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "hemline-fit.php",
-        "instructions": "Send server-side after fit_request_submit() has persisted a complete private fit request and its associated details. Deduplicate by post ID and exclude invalid nonce, product, input or save errors and visits to the success query URL."
+        "musts": [
+          "Send server-side after fit_request_submit() persists a complete private fit request and its associated details.",
+          "Deduplicate by post ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for an invalid nonce, product, or input, save errors, or visits to the success query URL."
+        ]
       },
       {
         "event": "AddToCart",
         "fileHint": "hemline-fit.php",
-        "instructions": "In the merchant extension, use WooCommerce's successful cart addition hook, including supported Store API adds. Exclude quantity edits, removals, failures and duplicate tracking across storefront and server."
+        "musts": [
+          "Use WooCommerce's successful cart addition hook in the merchant extension, including supported Store API adds.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for quantity edits, removals, or failures.",
+          "Track the same addition twice across storefront and server."
+        ]
       }
     ]
   },
@@ -669,7 +1030,7 @@
     "name": "Blocklight",
     "repoPath": "codebase-source/blocklight.bundle",
     "repoRef": "be8686b31fb3c93bdc29b0aca162d372d7ec554b",
-    "platform": "ghost",
+    "platform": "Other",
     "businessCategory": "Publishing and subscriptions",
     "framework": "Ghost",
     "programmingLanguage": "Handlebars / CSS",
@@ -678,13 +1039,19 @@
     "repositoryOrigin": "Framework-based",
     "analyticsProviders": [],
     "paymentProvider": "Ghost native Stripe integration",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "default.hbs",
-        "instructions": "Load once in the public Ghost theme head on editorial and member-facing pages, with the site's consent controls."
+        "musts": [
+          "Load once in the public Ghost theme head on editorial and member-facing pages.",
+          "Honor the site's consent controls.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       }
     ]
   },
@@ -695,29 +1062,51 @@
     "complexity": "Medium",
     "repoRef": "d6bb684ebe94a46703ab876cb9ee1ce4cc4b66e3",
     "analyticsProviders": [],
-    "platform": "php",
+    "platform": "HTML",
     "repositoryOrigin": "Custom-developed",
     "architecture": "Server-rendered monolith, SQLite and Stripe Checkout",
     "repoPath": "codebase-source/kindling-donations.bundle",
     "paymentProvider": "Stripe",
     "framework": "custom",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "index.php",
-        "instructions": "Initialize once in the public page function, excluding provider webhooks and non-HTML responses."
+        "musts": [
+          "Initialize once in the public page function.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize on provider webhooks or non-HTML responses."
+        ]
       },
       {
         "event": "InitiateCheckout",
         "fileHint": "index.php",
-        "instructions": "Track after a valid donation creates a Stripe Checkout Session and its ID is saved. Exclude validation or provider errors, and deduplicate by session ID."
+        "musts": [
+          "Track after a valid donation creates a Stripe Checkout Session and its ID is saved.",
+          "Deduplicate by session ID.",
+          "Send the InitiateCheckout event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for validation or provider errors."
+        ]
       },
       {
         "event": "Purchase",
         "fileHint": "index.php",
-        "instructions": "Track a paid contribution after the verified webhook changes a pending donation to verified. Require matching session, amount and currency and use the donation ID to deduplicate; exclude the browser return and repeated notifications."
+        "musts": [
+          "Track a paid contribution after the verified webhook changes a pending donation to verified.",
+          "Require matching session, amount, and currency.",
+          "Deduplicate by donation ID.",
+          "Send the Purchase event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit on browser return or repeated notifications."
+        ]
       }
     ]
   },
@@ -726,7 +1115,7 @@
     "paymentProvider": null,
     "framework": "sveltekit",
     "architecture": "Server-rendered SvelteKit, SQLite",
-    "platform": "sveltekit",
+    "platform": "Other",
     "repoPath": "codebase-source/papertrail-stationery.bundle",
     "analyticsProviders": [],
     "repositoryOrigin": "Framework-based",
@@ -734,18 +1123,30 @@
     "repoRef": "b67417906666fa975f8766fb5149b5cec80333b0",
     "programmingLanguage": "JavaScript",
     "businessCategory": "Ecommerce",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "src/app.html",
-        "instructions": "Load once in the document head for the storefront."
+        "musts": [
+          "Load once in the document head for the storefront.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "AddToCart",
         "fileHint": "src/routes/+page.server.js",
-        "instructions": "Emit after add successfully increases the persisted cart quantity. Exclude invalid inputs, unavailable products, cart reads and removals. Use a per-mutation ID."
+        "musts": [
+          "Emit after add successfully increases the persisted cart quantity.",
+          "Use a per-mutation ID.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for invalid inputs, unavailable products, cart reads, or removals."
+        ]
       }
     ]
   },
@@ -753,7 +1154,7 @@
     "name": "Circuit Care",
     "repoPath": "codebase-source/circuit-care.bundle",
     "repoRef": "e7d28cf4058892bab784378bb4a93de88aa1d960",
-    "platform": "woocommerce",
+    "platform": "WordPress",
     "businessCategory": "Ecommerce",
     "framework": "WordPress / WooCommerce",
     "programmingLanguage": "PHP",
@@ -762,29 +1163,51 @@
     "repositoryOrigin": "Framework-based",
     "analyticsProviders": [],
     "paymentProvider": "WooCommerce native checkout (merchant configured)",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "circuit-care.php",
-        "instructions": "Register public head initialization through WordPress, with admin excluded and only one loader per page."
+        "musts": [
+          "Register public head initialization through WordPress.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser.",
+          "Initialize the Gravity browser pixel once per page load."
+        ],
+        "mustNots": [
+          "Initialize in admin.",
+          "Load more than once per page."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "circuit-care.php",
-        "instructions": "Emit from circuit_request() after the validated service case is inserted. Deduplicate by the resulting case ID. Exclude ineligible age, serial or service, nonce and visibility failures, failed inserts and later case-status edits."
+        "musts": [
+          "Emit from circuit_request() after the validated service case is inserted.",
+          "Deduplicate by the resulting case ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for ineligible age, serial, or service, nonce or visibility failures, failed inserts, or later case-status edits."
+        ]
       },
       {
         "event": "AddToCart",
         "fileHint": "circuit-care.php",
-        "instructions": "Use the WooCommerce hook emitted after native cart addition succeeds, including supported Store API additions. Exclude failed adds, removals and quantity edits."
+        "musts": [
+          "Use the WooCommerce hook emitted after a native cart addition succeeds, including supported Store API adds.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed adds, removals, or quantity edits."
+        ]
       }
     ]
   },
   {
     "name": "Moss Tea",
-    "platform": "django oscar",
+    "platform": "Other",
     "businessCategory": "Ecommerce",
     "framework": "Django Oscar",
     "programmingLanguage": "Python",
@@ -795,18 +1218,34 @@
     "paymentProvider": "Oscar checkout (merchant integration required)",
     "repoPath": "codebase-source/moss-tea.bundle",
     "repoRef": "6a53dc9a28ea4a97e8b2380a723dc104f3939a57",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "templates/tea/advice.html",
-        "instructions": "Initialize in the dedicated public advice template and through a customer-owned head override for the shared Oscar storefront. Exclude staff admin and dashboards."
+        "musts": [
+          "Initialize in the dedicated public advice template.",
+          "Initialize in the shared Oscar storefront using a customer-owned head override.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser.",
+          "Initialize the Gravity browser pixel once per page load."
+        ],
+        "mustNots": [
+          "Initialize in staff admin or dashboards."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "tea/views.py",
-        "instructions": "Track the successfully saved TeaQuestion record after commit, using its ID. Exclude GET and success query visits, failed validation and staff resolution changes."
+        "musts": [
+          "Track the successfully saved TeaQuestion record after commit.",
+          "Use its ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit on GET or success query visits, failed validation, or staff resolution changes."
+        ]
       }
     ]
   },
@@ -814,7 +1253,7 @@
     "name": "Northlight Studio",
     "repoPath": "codebase-source/northlight-studio.bundle",
     "repoRef": "6900d8e77c9ddebc160d3f65feae47a5357d4515",
-    "platform": "nuxt",
+    "platform": "Other",
     "businessCategory": "Booking and scheduling",
     "framework": "Nuxt",
     "programmingLanguage": "TypeScript / Vue",
@@ -823,18 +1262,30 @@
     "repositoryOrigin": "Framework-based",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "pages/index.vue",
-        "instructions": "Initialize once in the public Nuxt booking page head."
+        "musts": [
+          "Initialize once in the public Nuxt booking page head.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "Schedule",
         "fileHint": "server/api/bookings.post.ts",
-        "instructions": "Emit after the server inserts the validated reservation successfully. Use the persisted booking ID or unique slot identity to deduplicate. Exclude availability views, request failures, elapsed or already reserved slots, and client rerenders."
+        "musts": [
+          "Emit after the server successfully inserts the validated reservation.",
+          "Use the persisted booking ID or unique slot identity to deduplicate.",
+          "Send the Schedule event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for availability views, request failures, elapsed or already reserved slots, or client rerenders."
+        ]
       }
     ]
   },
@@ -849,20 +1300,32 @@
     "programmingLanguage": "Ruby",
     "paymentProvider": null,
     "architecture": "Rails MVC, SQLite",
-    "platform": "rails",
+    "platform": "Other",
     "framework": "rails",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "app/views/layouts/application.html.erb",
-        "instructions": "Initialize once in the shared Rails HTML layout."
+        "musts": [
+          "Initialize once in the shared Rails HTML layout.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "app/controllers/registrations_controller.rb",
-        "instructions": "Track after the new user has successfully saved, keyed by user ID. Exclude duplicate or invalid signup, existing-user login, course enrollment and membership changes."
+        "musts": [
+          "Track after the new user has successfully saved.",
+          "Key the event by user ID.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for duplicate or invalid signup, existing-user login, course enrollment, or membership changes."
+        ]
       }
     ]
   },
@@ -870,7 +1333,7 @@
     "name": "Clearline Cleaning Bids",
     "repoPath": "codebase-source/clearline-bids.bundle",
     "repoRef": "190a7751b0da9554d69b478860c11773cab94b5f",
-    "platform": "node",
+    "platform": "HTML",
     "businessCategory": "Lead generation",
     "framework": "Koa / PostgreSQL",
     "programmingLanguage": "JavaScript",
@@ -879,18 +1342,32 @@
     "repositoryOrigin": "Custom-developed",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "server.js",
-        "instructions": "Initialize once in the HTML helper for the public estimate and acknowledgement pages. Exclude staff and the internal bid queue."
+        "musts": [
+          "Initialize once in the HTML helper for the public estimate and acknowledgement pages.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize on staff pages or the internal bid queue."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "server.js",
-        "instructions": "Track after the validated bid INSERT succeeds. Obtain and use the stored bid ID. Exclude rejected input, failed inserts, direct visits to the acknowledgement URL and staff status edits."
+        "musts": [
+          "Track after the validated bid INSERT succeeds.",
+          "Obtain and use the stored bid ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for rejected input, failed inserts, direct visits to the acknowledgement URL, or staff status edits."
+        ]
       }
     ]
   },
@@ -898,7 +1375,7 @@
     "name": "Field School Workshops",
     "repoPath": "codebase-source/fieldschool-enroll.bundle",
     "repoRef": "213cc7ccc4dd8911684d5baa06cc1fe13e42eec8",
-    "platform": "netlify",
+    "platform": "HTML",
     "businessCategory": "Booking and scheduling",
     "framework": "Eleventy / Netlify Functions / PostgreSQL",
     "programmingLanguage": "JavaScript",
@@ -907,18 +1384,30 @@
     "repositoryOrigin": "Custom-developed",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "index.njk",
-        "instructions": "Initialize once in the public workshop listing document."
+        "musts": [
+          "Initialize once in the public workshop listing document.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "Schedule",
         "fileHint": "netlify/functions/enroll.js",
-        "instructions": "Track a workshop seat only after the transaction commits the enrollment. Use the enrollment ID for deduplication. Exclude unavailable workshops, invalid details, full sessions, rollbacks and duplicate email registrations."
+        "musts": [
+          "Track a workshop seat after the transaction commits enrollment.",
+          "Use the enrollment ID for deduplication.",
+          "Send the Schedule event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for unavailable workshops, invalid details, full sessions, rollbacks, or duplicate email registrations."
+        ]
       }
     ]
   },
@@ -926,7 +1415,7 @@
     "name": "Harbor Reading Room",
     "repoPath": "codebase-source/harbor-members.bundle",
     "repoRef": "983ae8d7611d81e8ab7a268a5d97c054c428e6c9",
-    "platform": "dotnet",
+    "platform": "Other",
     "businessCategory": "Lead generation",
     "framework": "ASP.NET Core Razor Pages / SQLite",
     "programmingLanguage": "C#",
@@ -935,25 +1424,37 @@
     "repositoryOrigin": "Custom-developed",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "Pages/Index.cshtml",
-        "instructions": "Initialize once in the public Razor waitlist page."
+        "musts": [
+          "Initialize once in the public Razor waitlist page.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "Lead",
         "fileHint": "Pages/Index.cshtml.cs",
-        "instructions": "Track after SaveChangesAsync commits a new waitlist interest. Use the row identity. Exclude existing emails, invalid details, save failures and the redirect confirmation GET."
+        "musts": [
+          "Track after SaveChangesAsync commits new waitlist interest.",
+          "Use the row identity.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for existing emails, invalid details, save failures, or the redirect confirmation GET."
+        ]
       }
     ]
   },
   {
     "analyticsProviders": [],
     "repositoryOrigin": "Framework-based",
-    "platform": "django",
+    "platform": "Other",
     "name": "Ridgeway Outdoors",
     "framework": "django",
     "programmingLanguage": "Python",
@@ -963,18 +1464,32 @@
     "paymentProvider": null,
     "repoPath": "codebase-source/ridgeway-outdoors.bundle",
     "repoRef": "ea677dd324c7c9522533b2011f588ac6899ad164",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "shop/templates/shop/home.html",
-        "instructions": "Initialize once in the store template, excluding Django admin."
+        "musts": [
+          "Initialize once in the store template.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize in Django admin."
+        ]
       },
       {
         "event": "AddToCart",
         "fileHint": "shop/views.py",
-        "instructions": "Emit from the accepted add action after the session cart mutation is persisted. Exclude unavailable variants, stock or input failures, removals and renders. Deduplicate by individual accepted mutation."
+        "musts": [
+          "Emit from the accepted add action after the session cart mutation is persisted.",
+          "Deduplicate by individual accepted mutation.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for unavailable variants, stock or input failures, removals, or renders."
+        ]
       }
     ]
   },
@@ -983,7 +1498,7 @@
     "repoPath": "codebase-source/civic-grants.bundle",
     "repoRef": "0f1e3bf1ba5f4aadadd2d071211c7e7b88d84378",
     "repositoryOrigin": "Custom-developed",
-    "platform": "go",
+    "platform": "HTML",
     "businessCategory": "Lead generation",
     "framework": "Go net/http",
     "programmingLanguage": "Go",
@@ -991,18 +1506,32 @@
     "complexity": "Low",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "main.go",
-        "instructions": "Initialize once in the public consultation template. Exclude the staff qualification queue and mutation responses."
+        "musts": [
+          "Initialize once in the public consultation template.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize in the staff qualification queue or mutation responses."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "main.go",
-        "instructions": "Send after the validated new request has been atomically persisted and received an ID. Use that request ID for deduplication and exclude validation and write failures, form views and staff qualification updates."
+        "musts": [
+          "Send after the validated new request has been atomically persisted and received an ID.",
+          "Use the request ID for deduplication.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for validation or write failures, form views, or staff qualification updates."
+        ]
       }
     ]
   },
@@ -1011,7 +1540,7 @@
     "repoPath": "codebase-source/cedar-table.bundle",
     "repoRef": "faad489180a24e3911c3eb3e9d73ce890e62c774",
     "repositoryOrigin": "Custom-developed",
-    "platform": "node",
+    "platform": "HTML",
     "businessCategory": "Booking and scheduling",
     "framework": "Express / PostgreSQL",
     "programmingLanguage": "JavaScript",
@@ -1019,18 +1548,34 @@
     "complexity": "Low",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "server.js",
-        "instructions": "Initialize once in the public restaurant page and confirmation view. Exclude staff pages and prevent duplicate loading."
+        "musts": [
+          "Initialize on the public restaurant page and confirmation view.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser.",
+          "Initialize the Gravity browser pixel once per page load."
+        ],
+        "mustNots": [
+          "Initialize on staff pages.",
+          "Load more than once per view."
+        ]
       },
       {
         "event": "Schedule",
         "fileHint": "server.js",
-        "instructions": "Emit after the date-and-service capacity transaction commits the new reservation. Use the stored reservation ID. Exclude validation failures, full services, rollbacks, cancellations and direct confirmation visits."
+        "musts": [
+          "Emit after the date-and-service capacity transaction commits the new reservation.",
+          "Use the stored reservation ID.",
+          "Send the Schedule event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for validation failures, full services, rollbacks, cancellations, or direct confirmation visits."
+        ]
       }
     ]
   },
@@ -1039,7 +1584,7 @@
     "repoPath": "codebase-source/northstar-lessons.bundle",
     "repoRef": "f0fc3893f01d2b479dde3cc609037b83d6b23851",
     "repositoryOrigin": "Custom-developed",
-    "platform": "ruby",
+    "platform": "HTML",
     "businessCategory": "Booking and scheduling",
     "framework": "Sinatra / SQLite",
     "programmingLanguage": "Ruby",
@@ -1047,18 +1592,33 @@
     "complexity": "Low",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "app.rb",
-        "instructions": "Add a public layout for the booking form and success response. Initialize once and exclude staff pages."
+        "musts": [
+          "Use a public layout for the booking form and success response.",
+          "Initialize once.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize on staff pages."
+        ]
       },
       {
         "event": "Schedule",
         "fileHint": "app.rb",
-        "instructions": "Track after the unique SQLite insert succeeds for a lesson slot. Use the booking ID. Exclude invalid details, unavailable and conflicting slots, failed inserts and staff cancellations."
+        "musts": [
+          "Track after the unique SQLite insert succeeds for a lesson slot.",
+          "Use the booking ID.",
+          "Send the Schedule event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for invalid details, unavailable or conflicting slots, failed inserts, or staff cancellations."
+        ]
       }
     ]
   },
@@ -1066,7 +1626,7 @@
     "name": "Loomledger",
     "repoPath": "codebase-source/fieldnote-cloud.bundle",
     "repoRef": "e92ae9243c32775dc66ddf7d9257b6e8491b7503",
-    "platform": "laravel",
+    "platform": "Other",
     "businessCategory": "SaaS",
     "framework": "Laravel",
     "programmingLanguage": "PHP",
@@ -1075,23 +1635,45 @@
     "repositoryOrigin": "Framework-based",
     "analyticsProviders": [],
     "paymentProvider": "Stripe",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "resources/views/welcome.blade.php",
-        "instructions": "Initialize once on the public sales page and return page. Exclude the staff provisioning queue."
+        "musts": [
+          "Initialize once on the public sales page and return page.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize in the staff provisioning queue."
+        ]
       },
       {
         "event": "InitiateCheckout",
         "fileHint": "app/Http/Controllers/BillingController.php",
-        "instructions": "Track after Stripe creates a subscription Checkout Session with a redirect URL and its pending row is saved. Deduplicate by session ID. Exclude failed requests and the browser return."
+        "musts": [
+          "Track after Stripe creates a subscription Checkout Session with a redirect URL and its pending row is saved.",
+          "Deduplicate by session ID.",
+          "Send the InitiateCheckout event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed requests or the browser return."
+        ]
       },
       {
         "event": "Subscribe",
         "fileHint": "app/Http/Controllers/BillingController.php",
-        "instructions": "Track server-side when verified Stripe data links a subscription to a local checkout and confirms its first paid active period. Verify the initial paid invoice and deduplicate by subscription ID. Exclude trial activation, renewals, unlinked subscriptions, browser returns and webhook retries."
+        "musts": [
+          "Track server-side when verified Stripe data links a subscription to a local checkout and confirms its first paid active period.",
+          "Verify the initial paid invoice.",
+          "Deduplicate by subscription ID.",
+          "Send the Subscribe event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for trial activation, renewals, unlinked subscriptions, browser returns, or webhook retries."
+        ]
       }
     ]
   },
@@ -1099,7 +1681,7 @@
     "name": "Bench Market",
     "repoPath": "codebase-source/bench-market.bundle",
     "repoRef": "e0723c2bc2ea16a684d9dc32e7f44f940369ccfd",
-    "platform": "rails",
+    "platform": "Other",
     "businessCategory": "Marketplaces",
     "framework": "Ruby on Rails",
     "programmingLanguage": "Ruby",
@@ -1108,23 +1690,44 @@
     "repositoryOrigin": "Framework-based",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "app/views/layouts/application.html.erb",
-        "instructions": "Initialize once in the shared public marketplace layout. Exclude the seller dashboard."
+        "musts": [
+          "Initialize once in the shared public marketplace layout.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Initialize on the seller dashboard."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "app/controllers/reservations_controller.rb",
-        "instructions": "Track when a valid buyer reservation and inventory decrement commit together. Use the reservation ID. Exclude unavailable inventory, invalid requests, rollbacks and later seller acceptance or rejection."
+        "musts": [
+          "Track when a valid buyer reservation and inventory decrement commit together.",
+          "Use the reservation ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for unavailable inventory, invalid requests, rollbacks, or later seller acceptance or rejection."
+        ]
       },
       {
         "event": "CompleteRegistration",
         "fileHint": "app/controllers/sellers_controller.rb",
-        "instructions": "Track after a newly created seller is successfully saved, keyed by seller ID. Exclude failed or duplicate registrations and sign-ins."
+        "musts": [
+          "Track after a newly created seller is successfully saved.",
+          "Key the event by seller ID.",
+          "Send the CompleteRegistration event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for failed or duplicate registrations or sign-ins."
+        ]
       }
     ]
   },
@@ -1132,7 +1735,7 @@
     "name": "Harbor Property",
     "repoPath": "codebase-source/harbor-property.bundle",
     "repoRef": "2a4a42c3efcd50af88bcb92aecfac92c335792ff",
-    "platform": "wordpress",
+    "platform": "WordPress",
     "businessCategory": "Lead generation",
     "framework": "WordPress",
     "programmingLanguage": "PHP",
@@ -1141,18 +1744,34 @@
     "repositoryOrigin": "Custom-developed",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "harbor-property.php",
-        "instructions": "Install via the public WordPress head hook registered by the merchant extension. Exclude staff and duplicate loading."
+        "musts": [
+          "Install through the public WordPress head hook registered by the merchant extension.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser.",
+          "Initialize the Gravity browser pixel once per page load."
+        ],
+        "mustNots": [
+          "Initialize on staff pages.",
+          "Load more than once per page."
+        ]
       },
       {
         "event": "Lead",
         "fileHint": "harbor-property.php",
-        "instructions": "Track after harbor_submit() successfully saves the private enquiry and its required metadata. Use the saved post ID. Exclude rejected input, nonce failures, failed writes, success URL visits, and advisor status changes."
+        "musts": [
+          "Track after harbor_submit() successfully saves the private enquiry and its required metadata.",
+          "Use the saved post ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for rejected input, nonce failures, failed writes, success URL visits, or advisor status changes."
+        ]
       }
     ]
   },
@@ -1160,7 +1779,7 @@
     "name": "Clearpath Advisory",
     "repoPath": "codebase-source/clearpath-advisory.bundle",
     "repoRef": "03aefe8cb03449314bdc51012455583e0d90fc72",
-    "platform": "astro",
+    "platform": "Other",
     "businessCategory": "Lead generation",
     "framework": "Astro",
     "programmingLanguage": "TypeScript",
@@ -1169,18 +1788,30 @@
     "repositoryOrigin": "Framework-based",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "src/pages/index.astro",
-        "instructions": "Initialize once on the public advisory landing page."
+        "musts": [
+          "Initialize once on the public advisory landing page.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "Lead",
         "fileHint": "src/pages/enquiry.ts",
-        "instructions": "Track after the server successfully inserts the validated advisory enquiry. Use the inserted row ID and exclude form views, invalid fields, database failures and visits to the success query URL."
+        "musts": [
+          "Track after the server successfully inserts the validated advisory enquiry.",
+          "Use the inserted row ID.",
+          "Send the Lead event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for form views, invalid fields, database failures, or visits to the success query URL."
+        ]
       }
     ]
   },
@@ -1188,7 +1819,7 @@
     "name": "Luma Gather",
     "repoPath": "codebase-source/luma-gather.bundle",
     "repoRef": "15d541de907267ac235f74b941011c1800b42606",
-    "platform": "fastapi",
+    "platform": "HTML",
     "businessCategory": "Booking and scheduling",
     "framework": "FastAPI",
     "programmingLanguage": "Python",
@@ -1197,18 +1828,33 @@
     "repositoryOrigin": "Custom-developed",
     "analyticsProviders": [],
     "paymentProvider": null,
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "templates/index.html",
-        "instructions": "Initialize once on the public listing and event detail through a shared head or matching installation. Keep cancellation token handling outside browser tracking."
+        "musts": [
+          "Initialize once on the public listing and event detail through a shared head or matching installation.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": [
+          "Include cancellation tokens in browser tracking."
+        ]
       },
       {
         "event": "Schedule",
         "fileHint": "app.py",
-        "instructions": "Track after reserve() commits a reservation with confirmed capacity for the event. Use the reservation ID, not the cancellation token. Exclude invalid requests, past or sold-out events, rollbacks and cancellations."
+        "musts": [
+          "Track after reserve() commits a reservation with confirmed capacity for the event.",
+          "Use the reservation ID.",
+          "Send the Schedule event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Use the cancellation token as the ID.",
+          "Emit for invalid requests, past or sold-out events, rollbacks, or cancellations."
+        ]
       }
     ]
   },
@@ -1222,21 +1868,33 @@
     "repoRef": "a71c81416b98dfb6fc6cc165c377c4e7d291ad53",
     "framework": "laravel",
     "complexity": "Medium",
-    "platform": "laravel",
+    "platform": "Other",
     "analyticsProviders": [],
     "programmingLanguage": "PHP",
-    "requirementsVersion": 3,
+    "requirementsVersion": 4,
     "benchmarkCategory": "Customer application",
     "eventRequirements": [
       {
         "event": "Browser pixel",
         "fileHint": "resources/views/shop.blade.php",
-        "instructions": "Initialize once in the public shop head."
+        "musts": [
+          "Initialize once in the public shop head.",
+          "Load the Gravity browser pixel from the configured script URL.",
+          "Initialize the Gravity browser pixel with the configured pixel ID for the benchmark advertiser."
+        ],
+        "mustNots": []
       },
       {
         "event": "AddToCart",
         "fileHint": "app/Http/Controllers/ShopController.php",
-        "instructions": "Track a successful session basket quantity increase in add(). Exclude rejected quantity and stock checks, removals and basket renders. Deduplicate per accepted mutation."
+        "musts": [
+          "Track a successful session basket quantity increase in add().",
+          "Deduplicate per accepted mutation.",
+          "Send the AddToCart event to Gravity for the benchmark advertiser with the required event payload."
+        ],
+        "mustNots": [
+          "Emit for rejected quantity or stock checks, removals, or basket renders."
+        ]
       }
     ]
   }

@@ -32,9 +32,7 @@ def identifier(value):
     return value
 
 
-def model_id(data, optional=False):
-    if optional and not data.get("model"):
-        return None
+def model_id(data):
     value = required_text(data, "model", 120)
     if not MODEL_ID.fullmatch(value):
         raise ValueError("Model must be a valid model identifier.")
@@ -48,11 +46,21 @@ class Application:
             (ROOT / "cases/codebases.json").read_text(encoding="utf-8")
         )
         for base in self.catalog:
-            if base.get("requirementsVersion", 1) >= 3 or catalog is None:
+            version = base.get("requirementsVersion", 1)
+            if not isinstance(base.get("platform"), str) or not base["platform"].strip():
+                raise ValueError(f"{base['name']} requires a platform")
+            if version >= 3 or catalog is None:
                 for item in base["eventRequirements"]:
-                    for key in ("event", "fileHint", "instructions"):
+                    fields = ("event", "fileHint") if version >= 4 else ("event", "fileHint", "instructions")
+                    for key in fields:
                         if not isinstance(item.get(key), str) or not item[key].strip():
                             raise ValueError(f"{base['name']} / {item.get('event', '?')} requires {key}")
+                    if version >= 4:
+                        for key in ("musts", "mustNots"):
+                            rules = item.get(key)
+                            if (not isinstance(rules, list) or (key == "musts" and not rules)
+                                    or any(not isinstance(rule, str) or not rule.strip() for rule in rules)):
+                                raise ValueError(f"{base['name']} / {item['event']} requires valid {key}")
         self.simulator = simulator or simulate
         self.judge = judge
         self.jobs = ThreadPoolExecutor(max_workers=1)
@@ -86,18 +94,20 @@ class Application:
         except Exception as exc:
             self.store.save_error(run_id, "failed", str(exc))
 
-    def launch_evaluation(self, run_id, data):
+    def launch_evaluation(self, run_id):
         previous = self.store.run(run_id)
-        model = model_id(data, optional=True)
         if not previous["evidence"]:
             raise ValueError("Run the simulation to collect evidence before evaluating it.")
-        self.store.transition(run_id, ("ready", "complete"), "evaluating")
-        self.jobs.submit(self.run_evaluation, run_id, model, previous["status"])
+        previous_status = previous["status"]
+        if previous_status not in ("ready", "complete"):
+            raise ValueError("This job cannot start in its current state.")
+        self.store.transition(run_id, (previous_status,), "evaluating")
+        self.jobs.submit(self.run_evaluation, run_id, previous_status)
         return self.store.run(run_id)
 
-    def run_evaluation(self, run_id, model, previous_status):
+    def run_evaluation(self, run_id, previous_status):
         try:
-            self.store.save_evaluation(run_id, self.judge(self.store.run(run_id), model))
+            self.store.save_evaluation(run_id, self.judge(self.store.run(run_id)))
         except Exception as exc:
             self.store.save_error(run_id, previous_status, str(exc))
 
@@ -149,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/runs":
                     return self.respond(app.store.runs())
                 if path == "/api/progress":
-                    return self.respond(app.store.runs(include_effort=True))
+                    return self.respond(app.store.runs(include_effort=True, exclude_environment_failures=True))
                 if match := re.fullmatch(r"/api/runs/(\d+)", path):
                     return self.respond(app.store.run(identifier(int(match[1]))))
             elif self.command == "DELETE":
@@ -179,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/runs":
                     return self.respond(app.launch(data), HTTPStatus.ACCEPTED)
                 if match := re.fullmatch(r"/api/runs/(\d+)/evaluate", path):
-                    return self.respond(app.launch_evaluation(identifier(int(match[1])), data), HTTPStatus.ACCEPTED)
+                    return self.respond(app.launch_evaluation(identifier(int(match[1]))), HTTPStatus.ACCEPTED)
         except (LookupError, FileNotFoundError) as exc:
             return self.respond({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except (ValueError, UnicodeError) as exc:

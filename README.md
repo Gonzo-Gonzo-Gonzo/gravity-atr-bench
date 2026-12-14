@@ -6,7 +6,7 @@ The Codebases page also lists the local application collection. Each local entry
 
 ## Start the app
 
-Use Python 3.11+ with SQLite 3.37+, Node.js 22.13+, Docker with Linux containers, and the Codex CLI for evaluation. On Windows, run these commands in WSL with Docker integration enabled. Gauge 0.37 requires a Unix host for local sessions.
+Use Python 3.11+ with SQLite 3.37+, Node.js 22.13+, Docker with Linux containers, and the Codex CLI for agent sessions. On Windows, run these commands in WSL with Docker integration enabled. Gauge 0.37 requires a Unix host for local sessions.
 
 ```sh
 npm ci
@@ -18,13 +18,15 @@ python3 -m gravity_eval
 
 Open [the local app](http://127.0.0.1:8765). Use Inputs to pair a prompt revision with an exact Gravity CLI version. Create a child Input to test a different prompt or CLI. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose an Input, one or more codebases, and a Codex model. Use Evaluate after Gauge records the session. This release uses the Codex harness with provider-side web search disabled.
 
+Evaluation uses TypeSafe Jev. Set `TYPESAFE_API_KEY` in the app server's environment or put `TYPESAFE_API_KEY='your-key'` in `~/.config/gravity-eval/jev.env` on the machine running the server. The app reads that file when the environment variable is absent. Get a key from the [TypeSafe console](https://console.typesafe.ai).
+
 The run records the rendered prompt, codebase commit, and requirements at launch. The run directory under `.gravity/runs/` retains the Gauge artifacts, including the patch from the pinned base commit. SQLite holds the result and evidence for comparison. Editing a prompt starts a new revision in the prompt scorecard.
 
 ## What the evaluation measures
 
-- Define each codebase once in `cases/codebases.json` with `requirementsVersion: 3`. Each entry in `eventRequirements` needs an `event`, a repository-relative `fileHint`, and `instructions` describing the successful trigger and exclusions. Restart the app after catalog edits. The judge uses the saved run snapshot, and the coding agent does not receive the answer key. The browser pixel counts as one required item. The scorecard gives two fractions over that list: items installed and items installed correctly. Rubric 8 requires captured CLI discovery and evidence of installation for credit. A located event or detected pixel layout/initialization satisfies discovery. Missing plans show Unknown and earn no installation credit. Correct, Partial and Incorrect count as installed. Only installed items receive correctness grades. Discovered minus installed counts missed installations among discovered items. The observed grade remains visible for manual installs. Each verdict cites its evidence. Additional installed events appear separately and do not change the denominator.
-- The prompt score averages installation percentages for scored runs of the current revision. Correctness is reported separately.
-- Findings describe the available evidence. The judge reads the source patch and trace. An application behavior that requires runtime evidence remains unverified when the trace lacks that evidence.
+- Define each codebase once in `cases/codebases.json` with an explicit `platform` for the prompt and `requirementsVersion: 4`. Each expected item, including the browser pixel, declares its `event`, repository-relative `fileHint`, `musts` and `mustNots`. Restart the app after catalog edits. Each run saves these criteria for judging.
+- Jev receives structured session data and the source patch in one request. The app records installation separately from correctness. An installed item is Correct when it meets all MUSTs and Partial otherwise. Violated MUST NOTs are reported separately. Discovery reflects the captured CLI plan and the agent's consideration or installation attempts.
+- The prompt score averages installation percentages for scored runs of the current revision. Jev also evaluates environment failure in the same request. Runs labeled `env failure` remain visible in history and are excluded from benchmark statistics. Agent implementation mistakes count in the score.
 
 ## Network isolation
 

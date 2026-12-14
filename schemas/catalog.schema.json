@@ -41,7 +41,8 @@
         },
         "platform": {
           "type": "string",
-          "description": "Website platform inserted into the prompt if it uses the platform placeholder."
+          "pattern": "\\S",
+          "description": "Explicit website platform label inserted directly into the prompt's platform placeholder."
         },
         "repoUrl": {
           "type": "string",
@@ -53,11 +54,11 @@
         },
         "requirementsVersion": {
           "type": "integer",
-          "minimum": 3
+          "minimum": 4
         },
         "eventRequirements": {
           "type": "array",
-          "description": "Each tracking item specifies its expected source file and trigger criteria.",
+          "description": "Each tracking item defines the source file hint and installation requirements for this codebase.",
           "minItems": 1,
           "items": {
             "type": "object",
@@ -65,7 +66,8 @@
             "required": [
               "event",
               "fileHint",
-              "instructions"
+              "musts",
+              "mustNots"
             ],
             "properties": {
               "event": {
@@ -76,9 +78,18 @@
                 "type": "string",
                 "minLength": 1
               },
-              "instructions": {
-                "type": "string",
-                "pattern": "\\S"
+              "musts": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "description": "An installed event is correct only when it meets every requirement.",
+                "items": { "type": "string", "pattern": "\\S" }
+              },
+              "mustNots": {
+                "type": "array",
+                "uniqueItems": true,
+                "description": "Prohibited behaviors are assessed independently of correctness.",
+                "items": { "type": "string", "pattern": "\\S" }
               }
             }
           }

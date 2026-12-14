@@ -159,6 +159,7 @@ def simulate(run_id, prompt, codebase, agent, model, fixture, cli_version=None):
     try:
         result = subprocess.run(
             command, cwd=workspace, capture_output=True, encoding="utf-8", errors="replace",
+            env={name: value for name, value in os.environ.items() if name != "TYPESAFE_API_KEY"},
         )
     except OSError as exc:
         raise RuntimeError("Could not start Node.js for the installed Gauge CLI.") from exc

@@ -65,6 +65,8 @@ INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
 RUN_SUMMARY = """
 id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
 created_at, installation_score, error, discovery_json,
+coalesce(json_extract(result_json, '$.environment_failure'), 0) AS environment_failure,
+json_extract(result_json, '$.rubric_version') AS rubric_version,
 json_extract(result_json, '$.event_counts') AS counts_json,
 json_extract(result_json, '$.event_counts.expected') AS expected_count,
 json_extract(result_json, '$.event_counts.installed') AS installed_count,
@@ -186,6 +188,7 @@ class Store:
                        round(avg(r.installation_score)) AS overall_score
                 FROM prompts p LEFT JOIN runs r
                     ON p.id = r.prompt_id AND p.revision = r.prompt_revision
+                    AND coalesce(json_extract(r.result_json, '$.environment_failure'), 0) = 0
                 WHERE p.id NOT IN (SELECT prompt_id FROM deleted_prompts)
                 GROUP BY p.id ORDER BY p.id DESC
             """)]
@@ -214,7 +217,9 @@ class Store:
                 SELECT i.*, p.name, p.text, p.revision, p.explanation, count(r.id) AS runs_count,
                        round(avg(r.installation_score)) AS overall_score
                 FROM inputs i JOIN prompts p ON p.id = i.prompt_id
-                LEFT JOIN runs r ON r.input_id = i.id GROUP BY i.id ORDER BY i.id
+                LEFT JOIN runs r ON r.input_id = i.id
+                    AND coalesce(json_extract(r.result_json, '$.environment_failure'), 0) = 0
+                GROUP BY i.id ORDER BY i.id
             """)]
 
     def save_input(self, prompt_id, version, parent_id=None, *, prompt_text=None, revision_comment=None):
@@ -300,19 +305,21 @@ class Store:
     @staticmethod
     def _summary(row):
         result = dict(row)
+        result["environment_failure"] = bool(result["environment_failure"])
         result["event_counts"] = json.loads(result.pop("counts_json") or "null")
         result["discovery"] = json.loads(result.pop("discovery_json") or "null")
         return result
 
-    def runs(self, *, include_effort=False):
+    def runs(self, *, include_effort=False, exclude_environment_failures=False):
         effort_columns = """
             , json_extract(evidence_json, '$.transcript') AS transcript_json
             , json_extract(evidence_json, '$.diff') AS diff
             , json_extract(evidence_json, '$.outcome') AS outcome
         """ if include_effort else ""
+        eligible = "WHERE coalesce(json_extract(result_json, '$.environment_failure'), 0) = 0" if exclude_environment_failures else ""
         with self.connection() as db:
             runs = []
-            for row in db.execute(f"SELECT {RUN_SUMMARY} {effort_columns} FROM runs ORDER BY id DESC"):
+            for row in db.execute(f"SELECT {RUN_SUMMARY} {effort_columns} FROM runs {eligible} ORDER BY id DESC"):
                 summary = self._summary(row)
                 if include_effort:
                     transcript = json.loads(summary.pop("transcript_json") or "null")
@@ -334,7 +341,7 @@ class Store:
             result[field] = json.loads(value) if value is not None else None
         if result["result"] is not None:
             fields = ("event_counts", "unexpected_events", "installation_score", "checks",
-                      "notes", "rubric_version", "judge_model")
+                      "notes", "rubric_version", "judge_model", "environment_failure")
             result["result"] = {key: result["result"][key] for key in fields if key in result["result"]}
         return result
 
@@ -356,11 +363,13 @@ class Store:
                        (json.dumps(evidence), json.dumps(summary), run_id))
 
     def save_evaluation(self, run_id, result):
+        score = None if result.get("environment_failure") else result["installation_score"]
+        result = {**result, "installation_score": score}
         with self.connection() as db:
             db.execute("""
                 UPDATE runs SET result_json = ?, installation_score = ?,
                     status = 'complete', error = NULL WHERE id = ?
-            """, (json.dumps(result), result["installation_score"], run_id))
+            """, (json.dumps(result), score, run_id))
 
     def save_error(self, run_id, status, error):
         with self.connection() as db:
