@@ -85,6 +85,7 @@ class JevJudgeTest(unittest.TestCase):
         result = score(rubric, output)
         purchase, pixel, cart = result["checks"]
         self.assertFalse(result["environment_failure"])
+        self.assertEqual(result["environment_failure_score"], 0.79)
         self.assertEqual(purchase["verdict"], "correct")
         self.assertEqual(purchase["violated_must_nots"], ["Send cardholder data."])
         self.assertEqual(pixel["verdict"], "partial")

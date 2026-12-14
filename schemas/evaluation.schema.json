@@ -36,6 +36,7 @@
     "judge_model": {"type": "string", "minLength": 1},
     "rubric_version": {"type": "integer", "minimum": 10},
     "environment_failure": {"type": "boolean"},
+    "environment_failure_score": {"type": "number", "minimum": 0, "maximum": 1},
     "event_counts": {
       "type": "object",
       "additionalProperties": false,

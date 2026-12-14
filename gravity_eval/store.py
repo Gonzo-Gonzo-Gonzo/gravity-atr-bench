@@ -341,7 +341,7 @@ class Store:
             result[field] = json.loads(value) if value is not None else None
         if result["result"] is not None:
             fields = ("event_counts", "unexpected_events", "installation_score", "checks",
-                      "notes", "rubric_version", "judge_model", "environment_failure")
+                      "notes", "rubric_version", "judge_model", "environment_failure", "environment_failure_score")
             result["result"] = {key: result["result"][key] for key in fields if key in result["result"]}
         return result
 

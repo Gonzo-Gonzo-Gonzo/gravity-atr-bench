@@ -222,6 +222,7 @@ def score(rubric, output):
     return {
         "checks": checks,
         "environment_failure": probabilities["environment_failure"] >= ENV_FAILURE_THRESHOLD,
+        "environment_failure_score": probabilities["environment_failure"],
         "event_counts": {
             "expected": len(checks),
             "installed": installed_count,

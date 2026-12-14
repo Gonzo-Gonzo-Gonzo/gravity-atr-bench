@@ -750,14 +750,49 @@ document.addEventListener("click", event => {
   }
 });
 
+function runCodebaseDetails(requirements) {
+  const fields = [
+    ["Website platform", "platform"], ["Framework", "framework"],
+    ["Language", "programmingLanguage"], ["Architecture", "architecture"],
+    ["Complexity", "complexity"], ["Business category", "businessCategory"],
+    ["Benchmark category", "benchmarkCategory"], ["Repository origin", "repositoryOrigin"],
+    ["License", "license"], ["Payment provider", "paymentProvider"],
+    ["Analytics providers", "analyticsProviders"], ["Repository", "repoUrl"],
+    ["Local bundle", "repoPath"], ["Pinned commit", "repoRef"],
+  ];
+  const values = fields.flatMap(([label, key]) => {
+    const value = requirements?.[key];
+    const display = Array.isArray(value) ? value.join(", ") : value;
+    return display ? [`<div><dt>${label}</dt><dd>${escape(display)}</dd></div>`] : [];
+  });
+  return `<section class="card run-codebase"><h2>Codebase tested</h2>
+    ${values.length ? `<dl class="run-facts">${values.join("")}</dl>` : '<p class="muted">No codebase details were recorded.</p>'}
+  </section>`;
+}
+
+function runEventRequirements(events = []) {
+  return `<section class="card run-requirements"><h2>Event requirements</h2>
+    ${events.length ? `<div class="run-event-grid">
+      ${events.map(({event, musts, mustNots, instructions}) => `<section class="run-event">
+        <h3>${escape(event)}</h3>
+        ${musts?.length ? `<strong>MUST</strong>${ruleList(musts)}` : ""}
+        ${mustNots?.length ? `<strong>MUST NOT</strong>${ruleList(mustNots)}` : ""}
+        ${instructions ? `<p>${escape(instructions)}</p>` : ""}
+      </section>`).join("")}
+    </div>` : '<p class="muted">No event requirements were recorded.</p>'}
+  </section>`;
+}
+
 function runDetail(run) {
   if (!run) return '<p class="muted loading">Loading test run…</p>';
   const evidence = run.evidence || {};
   const result = run.result || {};
+  const judgedEnvironment = typeof result.environment_failure === "boolean";
   const canEvaluate = Boolean(run.evidence) && !activeStatuses.has(run.status);
   return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}` : run.prompt_name,
     canEvaluate ? button(run.result ? "Re-evaluate" : "Evaluate run", "evaluate", run.id, "primary") : "")}
-    <div class="card">
+    <div class="run-detail-grid">
+    <section class="card run-summary"><h2>Run summary</h2>
       <div class="detail-meta">${pill(runStatus(run))}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
         <time class="muted small">${escape(date(run.created_at))}</time>
         <span class="small">Folder <code>${escape(runFolder(run))}</code></span>
@@ -765,18 +800,25 @@ function runDetail(run) {
         ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
       </div>
       ${run.error ? `<p class="error">${escape(run.error)}</p>` : ""}
-      ${run.environment_failure ? '<p class="muted small">This run is excluded from benchmark statistics.</p>' : ""}
-      <h2 class="spaced">Event scorecard</h2>
-      ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
-      ${eventScorecard(result)}
-    </div>
-    ${sessionTimeline(run)}
-    <section class="card artifacts spaced"><div class="section-heading"><h2>Run evidence</h2></div>
+      <h3>Environment failure</h3>
+      <p>${judgedEnvironment ? (result.environment_failure ? pill("env_failure") : "No environment failure detected") : "Not evaluated"}</p>
+      ${Number.isFinite(result.environment_failure_score) ? `<p class="muted small">Jev score ${score(100 * result.environment_failure_score)}</p>` : ""}
+      ${result.environment_failure ? '<p class="muted small">This run is excluded from benchmark statistics.</p>' : ""}
+    </section>
+    ${runCodebaseDetails(run.requirements)}
+    <section class="card artifacts run-evidence"><div class="section-heading"><h2>Run evidence</h2></div>
       ${artifact("Prompt as run", run.prompt_text)}
       ${artifact("Agent transcript", evidence.transcript)}${artifact("Installation diff", evidence.diff)}
       ${evidence.gateway_observations?.length ? artifact("Gateway requests", evidence.gateway_observations) : ""}
       ${!run.prompt_text && !evidence.transcript && !evidence.diff ? '<p class="muted small">Evidence will appear when the harness completes.</p>' : ""}
-    </section>`;
+    </section>
+    <section class="card run-scorecard"><h2>Event scorecard</h2>
+      ${result.notes ? `<p class="muted">${escape(Array.isArray(result.notes) ? result.notes.join(" ") : result.notes)}</p>` : ""}
+      ${eventScorecard(result)}
+    </section>
+    ${runEventRequirements(run.requirements?.eventRequirements)}
+    ${sessionTimeline(run)}
+    </div>`;
 }
 
 let lastMarkup = "";
