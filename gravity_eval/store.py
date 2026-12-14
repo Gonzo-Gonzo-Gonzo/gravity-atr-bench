@@ -124,6 +124,10 @@ def progress_effort(transcript, diff, outcome):
     return counts
 
 
+def evidence_effort(evidence):
+    return progress_effort(evidence.get("transcript"), evidence.get("diff"), evidence.get("outcome"))
+
+
 class Store:
     def __init__(self, path=DATABASE):
         self.path = Path(path)
@@ -148,6 +152,12 @@ class Store:
                 db.execute("ALTER TABLE runs ADD COLUMN discovery_json TEXT")
             if "batch_id" not in run_columns:
                 db.execute("ALTER TABLE runs ADD COLUMN batch_id INTEGER REFERENCES batches(id)")
+            if "effort_json" not in run_columns:
+                db.execute("ALTER TABLE runs ADD COLUMN effort_json TEXT")
+            for row in db.execute("""SELECT id, evidence_json FROM runs
+                                     WHERE effort_json IS NULL AND evidence_json IS NOT NULL"""):
+                db.execute("UPDATE runs SET effort_json = ? WHERE id = ?",
+                           (json.dumps(evidence_effort(json.loads(row["evidence_json"]))), row["id"]))
             for row in db.execute("""SELECT id, requirements_json, evidence_json FROM runs
                                      WHERE evidence_json IS NOT NULL AND discovery_json IS NULL"""):
                 summary = discovery_summary(json.loads(row["requirements_json"]), json.loads(row["evidence_json"]))
@@ -398,19 +408,15 @@ class Store:
         return result
 
     def runs(self, *, include_effort=False, exclude_environment_failures=False):
-        effort_columns = """
-            , json_extract(evidence_json, '$.transcript') AS transcript_json
-            , json_extract(evidence_json, '$.diff') AS diff
-            , json_extract(evidence_json, '$.outcome') AS outcome
-        """ if include_effort else ""
+        effort_columns = ", effort_json" if include_effort else ""
         eligible = "WHERE coalesce(json_extract(result_json, '$.environment_failure'), 0) = 0" if exclude_environment_failures else ""
         with self.connection() as db:
             runs = []
             for row in db.execute(f"SELECT {RUN_SUMMARY} {effort_columns} FROM runs {eligible} ORDER BY id DESC"):
                 summary = self._summary(row)
                 if include_effort:
-                    transcript = json.loads(summary.pop("transcript_json") or "null")
-                    summary["effort"] = progress_effort(transcript, summary.pop("diff"), summary.pop("outcome"))
+                    cached = summary.pop("effort_json")
+                    summary["effort"] = json.loads(cached) if cached is not None else evidence_effort({})
                 runs.append(summary)
             return runs
 
@@ -483,8 +489,8 @@ class Store:
         with self.connection() as db:
             row = db.execute("SELECT requirements_json FROM runs WHERE id = ?", (run_id,)).fetchone()
             summary = discovery_summary(json.loads(row["requirements_json"]), evidence)
-            db.execute("UPDATE runs SET evidence_json = ?, discovery_json = ?, status = 'ready' WHERE id = ?",
-                       (json.dumps(evidence), json.dumps(summary), run_id))
+            db.execute("UPDATE runs SET evidence_json = ?, discovery_json = ?, effort_json = ?, status = 'ready' WHERE id = ?",
+                       (json.dumps(evidence), json.dumps(summary), json.dumps(evidence_effort(evidence)), run_id))
 
     def save_evaluation(self, run_id, result):
         score = None if result.get("environment_failure") else result["installation_score"]
