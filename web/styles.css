@@ -112,6 +112,16 @@ td a { font-weight: 650; overflow-wrap: anywhere; }
 .empty { padding: 24px; background: #fbfcf8; border: 1px dashed #c8d2bf; border-radius: 10px; }
 .empty p + p, .empty p + button, .empty p + a { margin-top: 10px; }
 .empty strong { color: var(--ink); }
+.batch-table td:last-child { white-space: nowrap; }
+.batch-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  margin: 0 0 28px;
+}
+.batch-metric dt { font-size: 13px; font-weight: 650; color: var(--muted); }
+.batch-metric dd { margin: 0; }
+.batch-metric .batch-metric-value { margin: 5px 0; font-size: 27px; font-weight: 750; font-variant-numeric: tabular-nums; }
 
 .rating { margin-top: 13px; display: grid; gap: 5px; }
 .rating small { color: var(--muted); }
@@ -347,6 +357,13 @@ td .grade-strip { height:6px; }
   padding: 10px var(--run-editor-padding);
   border-top: 1px solid var(--line);
 }
+.batch-setup {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.batch-setup select { min-width: 0; }
 .run-catalog { min-width: 0; }
 .run-catalog h3, .run-settings h3 { font-size: 16px; margin: 0; }
 .run-catalog h3 { margin-bottom: 10px; }
@@ -435,6 +452,7 @@ td .grade-strip { height:6px; }
   .run-models .choices { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
 }
 @media (max-width: 540px) {
+  .batch-setup { grid-template-columns: minmax(0, 1fr); }
   .run-card-grid { grid-template-columns: minmax(0, 1fr); }
   .run-editor .dialog-actions { flex-wrap: wrap; gap: 7px; }
   #run-total { flex-basis: 100%; }

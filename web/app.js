@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { catalog: [], inputs: [], prompts: [], runs: [], detail: null, progressRuns: null, promptFilter: "", loaded: false };
-const pages = { overview: "Overview", inputs: "Inputs", progress: "Progress", codebases: "Codebases", runs: "Test runs" };
+const state = { catalog: [], inputs: [], prompts: [], batches: [], runs: [], detail: null, progressRuns: null, promptFilter: "", loaded: false };
+const pages = { overview: "Overview", inputs: "Inputs", progress: "Progress", codebases: "Codebases", batches: "Test batches", runs: "Test runs" };
 const activeStatuses = new Set(["queued", "running", "evaluating"]);
 const statusNames = {
   queued: "Queued",
@@ -40,6 +40,7 @@ function date(value) {
 
 function route() {
   const [page, id] = location.hash.slice(1).split("/");
+  if (page === "runs" && !id) return { page: "batches" };
   return { page: Object.hasOwn(pages, page) ? page : "overview", id };
 }
 
@@ -94,12 +95,13 @@ function deleteButton(run) {
 
 async function deleteRun(id) {
   if (confirmingRun !== id || deletingRun !== null) return;
+  const run = state.runs.find(run => String(run.id) === id);
   confirmingRun = null;
   deletingRun = id;
   render();
   try {
     await api(`/api/runs/${encodeURIComponent(id)}`, undefined, "DELETE");
-    if (route().page === "runs" && route().id === id) location.hash = "#runs";
+    if (route().page === "runs" && route().id === id) location.hash = batchHref(run?.batch_id ?? legacyBatch.id);
     notice(`Test run #${id} deleted.`);
     await refresh();
   } catch (error) {
@@ -113,9 +115,11 @@ async function deleteRun(id) {
 const runFolder = (run) => `.gravity/runs/${run.id}`;
 const runStatus = (run) => activeStatuses.has(run.status) || !run.environment_failure ? run.status : "env_failure";
 const benchmarkRuns = (runs) => runs.filter(run => !run.environment_failure);
+const batchHref = (id) => `#batches/${encodeURIComponent(id)}`;
+const legacyBatch = { id: "legacy", name: "Earlier test runs" };
 
 function runTable(runs) {
-  if (!runs.length) return empty("No test runs yet", "Choose a prompt, codebase, and model to start a local run.", button("New test run", "new-run"));
+  if (!runs.length) return empty("No test runs yet", "Create a test batch to start running simulations.", button("New test batch", "new-batch"));
   return `<div class="table-wrap"><table><thead><tr>
     <th scope="col">Folder</th><th scope="col">Codebase</th><th scope="col">Input</th><th scope="col">Model</th>
     <th scope="col">Status</th><th scope="col">Discovered</th><th scope="col">Installed</th><th scope="col">Installation quality</th><th scope="col">Started</th><th scope="col">Actions</th>
@@ -131,6 +135,69 @@ function runTable(runs) {
       <td class="muted small">${escape(date(run.created_at))}</td>
       <td class="run-delete-cell">${deleteButton(run)}</td>
     </tr>`).join("")}</tbody></table></div>`;
+}
+
+function batchSummary(runs) {
+  let scored = 0;
+  let successful = 0;
+  let correct = 0;
+  let expected = 0;
+  let environmentFailures = 0;
+  for (const run of runs) {
+    if (run.environment_failure) environmentFailures++;
+    else if (run.status === "complete" && run.expected_count > 0 && Number.isFinite(run.correct_count)) {
+      scored++;
+      if (run.correct_count === run.expected_count) successful++;
+      correct += run.correct_count;
+      expected += run.expected_count;
+    }
+  }
+  return { scored, successful, correct, expected, environmentFailures, successRate: scored ? 100 * successful / scored : null };
+}
+
+function batchList() {
+  const grouped = new Map();
+  for (const run of state.runs) {
+    const key = run.batch_id ?? legacyBatch.id;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(run);
+  }
+  const batches = grouped.has(legacyBatch.id) ? [...state.batches, legacyBatch] : state.batches;
+  return heading("Test batches", "Open a batch to see its success rate and individual test runs.") +
+    (!batches.length ? empty("No test batches yet", "Name a batch and select the codebases and models you want to test.", button("New test batch", "new-batch")) : `
+    <div class="table-wrap"><table class="batch-table"><thead><tr>
+      <th scope="col">Batch name</th><th scope="col">Test runs</th><th scope="col">Scored</th><th scope="col">Success rate</th><th scope="col">Created</th>
+    </tr></thead><tbody>${batches.map(batch => {
+      const runs = grouped.get(batch.id) || [];
+      const stats = batchSummary(runs);
+      return `<tr>
+        <td><a href="${batchHref(batch.id)}">${escape(batch.name)}</a></td>
+        <td>${runs.length}</td><td>${stats.scored}</td><td class="scored">${score(stats.successRate)}</td>
+        <td class="muted small">${escape(date(batch.created_at))}</td>
+      </tr>`;
+    }).join("")}</tbody></table></div>`);
+}
+
+function batchDetail(id) {
+  const back = '<a class="back" href="#batches">← Test batches</a>';
+  const batch = id === legacyBatch.id ? legacyBatch : state.batches.find(item => String(item.id) === id);
+  if (!batch) return back + empty("Test batch unavailable", "Choose a batch from the list.");
+  const runs = state.runs.filter(run => (run.batch_id == null ? legacyBatch.id : String(run.batch_id)) === id);
+  const stats = batchSummary(runs);
+  const metrics = [
+    ["Test runs", runs.length, `${stats.scored} scored`],
+    ["Success rate", score(stats.successRate), stats.scored ? `${stats.successful} of ${stats.scored} scored runs fully correct` : "Awaiting scored test runs"],
+    ["Correct event coverage", score(stats.expected ? 100 * stats.correct / stats.expected : null), stats.expected ? `${stats.correct} of ${stats.expected} expected items correct` : ""],
+    ["Environment failures", stats.environmentFailures, "Excluded from success and coverage"],
+  ];
+  return back + heading(batch.name, batch.created_at ? `Created ${date(batch.created_at)}` : "Test runs created before named batches.") + `
+    <dl class="batch-metrics">
+      ${metrics.map(([label, value, description]) => `<div class="card batch-metric"><dt>${label}</dt>
+        <dd class="batch-metric-value">${value}</dd>${description ? `<dd class="small muted">${description}</dd>` : ""}</div>`).join("")}
+    </dl>
+    <section><div class="section-heading"><h2>Test runs</h2></div>
+      ${runs.length ? runTable(runs) : empty("No test runs in this batch", "The batch has no remaining runs.")}
+    </section>`;
 }
 
 function gradeChart(counts) {
@@ -294,7 +361,7 @@ function overview() {
     ${filter}
     ${discoveryOverview(measured)}
     <div class="overview-grid">${performance("Scores by codebase", "codebase", measured)}${performance("Scores by model", "model", measured)}</div>
-    <section><div class="section-heading"><h2>Recent test runs</h2><a href="#runs" class="small">All test runs</a></div>
+    <section><div class="section-heading"><h2>Recent test runs</h2><a href="#batches" class="small">All test batches</a></div>
     ${runTable(runs.slice(0, 8))}</section>`;
 }
 
@@ -455,7 +522,7 @@ function promptList() {
         <p class="prompt-preview muted">${escape(prompt.revision_comment || prompt.explanation || prompt.text)}</p>
         <footer>
           <span class="small muted">${prompt.runs_count} test ${prompt.runs_count === 1 ? "run" : "runs"}${prompt.overall_score == null ? "" : ` · ${score(prompt.overall_score)} score`}</span>
-          ${button("Run test", "run-prompt", prompt.id)}
+          ${button("New test batch", "batch-input", prompt.id)}
         </footer>
         <button type="button" class="prompt-revise" data-action="new-input" data-id="${escape(prompt.id)}"
           title="Create revision" aria-label="Create revision of ${escape(revisionLabel(prompt))}"><span aria-hidden="true">→</span></button>
@@ -516,7 +583,7 @@ function catalog() {
           <div class="muted small">Website platform · ${escape(base.platform)}</div>
           ${repo ? `<a class="repo-sha mono" href="${repo}">${escape(base.repoRef.slice(0, 8))} ↗</a>` : ""}
           ${base.repoPath ? `<div class="small mono catalogue-source" title="${escape(base.repoRef)}">${escape(base.repoPath)} · ${escape(base.repoRef.slice(0, 8))}</div>` : ""}</div>
-          ${button("Run test", "run-codebase", base.name)}</div>
+          ${button("New test batch", "batch-codebase", base.name)}</div>
         <h3>Expected events</h3>
         <ul class="summary-list">${base.eventRequirements.map(({event, fileHint, musts = [], mustNots = []}) => {
           const file = fileHint && repoLink(base, `/blob/${encodeURIComponent(base.repoRef)}/${fileHint.split("/").map(encodeURIComponent).join("/")}`);
@@ -844,7 +911,8 @@ function runDetail(run) {
   const result = run.result || {};
   const judgedEnvironment = typeof result.environment_failure === "boolean";
   const canEvaluate = Boolean(run.evidence) && !activeStatuses.has(run.status);
-  return `<a class="back" href="#runs">← Test runs</a>${heading(run.codebase, run.prompt_revision ? `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}` : run.prompt_name,
+  const batch = run.batch_id == null ? legacyBatch : state.batches.find(item => item.id === run.batch_id);
+  return `<a class="back" href="${batchHref(run.batch_id ?? legacyBatch.id)}">← ${escape(batch?.name || "Test batch")}</a>${heading(run.codebase, run.prompt_revision ? `${run.input_id ? `Input #${run.input_id} · CLI ${run.cli_version}` : "Legacy"} · ${run.prompt_name} v${run.prompt_revision}` : run.prompt_name,
     canEvaluate ? button(run.result ? "Re-evaluate" : "Evaluate run", "evaluate", run.id, "primary") : "")}
     <div class="run-detail-grid">
     <section class="card run-summary"><h2>Run summary</h2>
@@ -882,7 +950,7 @@ function render() {
   const { page, id } = route();
   $("#breadcrumb").textContent = pages[page];
   for (const link of document.querySelectorAll("[data-nav]")) {
-    if (link.dataset.nav === page) link.setAttribute("aria-current", "page");
+    if (link.dataset.nav === (page === "runs" ? "batches" : page)) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   if (!state.loaded) return;
@@ -890,9 +958,8 @@ function render() {
   if (page === "inputs") markup = promptList();
   else if (page === "progress") markup = progressPage();
   else if (page === "codebases") markup = catalog();
-  else if (page === "runs") markup = id
-    ? runDetail(String(state.detail?.id) === id ? state.detail : null)
-    : heading("Test runs", "Review simulation status and installation evidence.") + runTable(state.runs);
+  else if (page === "batches") markup = id ? batchDetail(id) : batchList();
+  else if (page === "runs") markup = runDetail(String(state.detail?.id) === id ? state.detail : null);
   else markup = overview();
   if (markup !== lastMarkup) {
     const focusedId = document.activeElement?.id;
@@ -925,11 +992,12 @@ async function refresh() {
   const { page, id } = route();
   const detailPath = page === "runs" && id && /^[a-zA-Z0-9_-]+$/.test(id) ? `/api/runs/${id}` : null;
   try {
-    const [catalogData, cliVersions, inputs, prompts, runs, detail] = await Promise.all([
+    const [catalogData, cliVersions, inputs, prompts, batches, runs, detail] = await Promise.all([
       state.loaded ? state.catalog : api("/api/catalog"),
       api("/api/cli-versions"),
       api("/api/inputs"),
       api("/api/prompts"),
+      api("/api/batches"),
       api(page === "progress" ? "/api/progress" : "/api/runs"),
       detailPath ? api(detailPath) : null,
     ]);
@@ -943,7 +1011,7 @@ async function refresh() {
         }
       }
     }
-    Object.assign(state, { catalog: catalogData, cliVersions, inputs, prompts, runs, detail, loaded: true });
+    Object.assign(state, { catalog: catalogData, cliVersions, inputs, prompts, batches, runs, detail, loaded: true });
     render();
   } catch (error) {
     if (request !== refreshCount) return;
@@ -1078,7 +1146,7 @@ function runCodebaseCard(base, index, checked) {
   </label>`;
 }
 
-function startRun(promptId, codebaseName) {
+function startBatch(inputId, codebaseName) {
   if (!state.loaded) return;
   if (!state.inputs.length) {
     editInput();
@@ -1095,12 +1163,15 @@ function startRun(promptId, codebaseName) {
       : [...values].sort(([, left], [, right]) => left.localeCompare(right));
     return `<label>${label}<select data-run-filter="${field}">${selectOptions([["", "All"], ...options])}</select></label>`;
   }).join("");
-  const accepted = new Set();
-  showEditor("New test run", `
+  showEditor("New test batch", `
+    <div class="batch-setup">
+      <label>Batch name<input name="name" required maxlength="120" autofocus></label>
+      <label>Input<select name="input_id" required>${selectOptions(state.inputs.map((input) => [input.id, revisionLabel(input)]), inputId)}</select></label>
+    </div>
     <section class="run-catalog" aria-labelledby="run-catalog-title">
       <h3 id="run-catalog-title">Codebases</h3>
       <div class="run-filter-panel">
-        <label>Search codebases<input type="search" id="run-search" placeholder="Search by name, technology, or event" autofocus></label>
+        <label>Search codebases<input type="search" id="run-search" placeholder="Search by name, technology, or event"></label>
         <div class="run-filters">${filters}</div>
       </div>
       <div class="run-picker-toolbar">
@@ -1117,8 +1188,7 @@ function startRun(promptId, codebaseName) {
       <div id="run-empty" hidden>${empty("No matching codebases", "Change the search or filters to see more results.")}</div>
     </section>
     <section class="run-settings" aria-labelledby="run-settings-title">
-      <h3 id="run-settings-title">Run settings</h3>
-      <label>Input<select name="input_id" required>${selectOptions(state.inputs.map((p) => [p.id, revisionLabel(p)]), promptId)}</select></label>
+      <h3 id="run-settings-title">Test run settings</h3>
       <fieldset class="run-models"><legend>Models</legend>
         <div class="run-picker-actions">
           <button type="button" class="quiet" id="models-all">Select all</button>
@@ -1131,33 +1201,19 @@ function startRun(promptId, codebaseName) {
       <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
       <input name="agent" type="hidden" value="CODEX_CLI">
     </section>
-  `, "Start test run", async (fields) => {
-    if (!choices.some(choice => choice.checked)) throw new Error("Select at least one codebase.");
-    if (!models.some(model => model.checked)) throw new Error("Select at least one model.");
-    const requests = pendingRequests(fields);
-    if (!requests.length) throw new Error("All selected combinations are already queued.");
-    const runs = await Promise.allSettled(requests.map(request => api("/api/runs", request)));
-    const queued = [];
-    const failures = [];
-    runs.forEach((result, index) => {
-      const request = requests[index];
-      if (result.status === "fulfilled") {
-        queued.push(...result.value.run_ids);
-        accepted.add(JSON.stringify(request));
-      } else {
-        failures.push(`${request.codebase} / ${request.model}: ${result.reason.message}`);
-      }
+  `, "Start test batch", async (fields) => {
+    const codebases = choices.filter(choice => choice.checked).map(choice => choice.value);
+    const selectedModels = models.filter(model => model.checked).map(model => model.value);
+    if (!fields.name.trim()) throw new Error("Enter a batch name.");
+    if (!codebases.length) throw new Error("Select at least one codebase.");
+    if (!selectedModels.length) throw new Error("Select at least one model.");
+    const batch = await api("/api/batches", {
+      name: fields.name.trim(), input_id: Number(fields.input_id), advertiser: fields.advertiser,
+      agent: fields.agent, sample_size: Number(fields.sample_size), codebases, models: selectedModels,
     });
-    if (failures.length) {
-      updatePicker();
-      if (queued.length) {
-        notice(`${queued.length} test run(s) queued.`);
-        refresh();
-      }
-      throw new Error(failures.join("\n"));
-    }
-    location.hash = queued.length === 1 ? `#runs/${encodeURIComponent(queued[0])}` : "#runs";
-    notice(queued.length === 1 ? "Test run queued." : `${queued.length} test runs queued.`);
+    location.hash = batchHref(batch.id);
+    const count = batch.run_ids.length;
+    notice(count === 1 ? "1 test run queued." : `${count} test runs queued.`);
   }, { runPicker: true });
   const choices = [...$("#editor-fields").querySelectorAll('[name="codebase"]')];
   const models = [...$("#editor-fields").querySelectorAll('[name="model"]')];
@@ -1165,13 +1221,6 @@ function startRun(promptId, codebaseName) {
   const search = $("#run-search");
   const searchable = bases.map((base, index) =>
     [base.name, base.architecture, ...facets[index].flat()].join(" ").toLowerCase());
-  function pendingRequests(fields) {
-    return choices.filter(choice => choice.checked).flatMap(choice =>
-      models.filter(model => model.checked).map(model => ({
-        input_id: Number(fields.input_id), advertiser: fields.advertiser, agent: fields.agent,
-        codebase: choice.value, model: model.value, sample_size: Number(fields.sample_size),
-      }))).filter(request => !accepted.has(JSON.stringify(request)));
-  }
   function updatePicker() {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let matches = 0;
@@ -1189,10 +1238,10 @@ function startRun(promptId, codebaseName) {
     $("#run-empty").hidden = matches > 0;
     $("#run-select").disabled = matches === 0;
     $("#run-clear").disabled = count === 0;
-    const fields = Object.fromEntries(new FormData($("#editor-form")));
-    const total = pendingRequests(fields).length * Number(fields.sample_size);
     const modelCount = models.filter(model => model.checked).length;
-    $("#run-total").textContent = `${count} codebase${count === 1 ? "" : "s"} selected · ${modelCount} model${modelCount === 1 ? "" : "s"} · ${total} simulation${total === 1 ? "" : "s"}`;
+    const samples = Number($("#editor-form").elements.sample_size.value);
+    const total = count * modelCount * samples;
+    $("#run-total").textContent = `${count} codebase${count === 1 ? "" : "s"} selected · ${modelCount} model${modelCount === 1 ? "" : "s"} · ${total} test run${total === 1 ? "" : "s"}`;
   }
   $("#editor-fields").oninput = updatePicker;
   for (const [id, checked] of [["models-all", true], ["models-clear", false]]) {
@@ -1274,10 +1323,10 @@ document.addEventListener("click", (event) => {
     select.dispatchEvent(new Event("change", {bubbles:true}));
   }
   if (action === "new-input") editInput(id);
-  if (action === "new-run") startRun();
-  if (action === "run-prompt") startRun(id);
+  if (action === "new-batch") startBatch();
+  if (action === "batch-input") startBatch(id);
   if (action === "view-prompt") viewPrompt(id);
-  if (action === "run-codebase") startRun(undefined, id);
+  if (action === "batch-codebase") startBatch(undefined, id);
   if (action === "close-dialog") $("#editor").close();
   if (action === "delete-run" || action === "cancel-delete") {
     confirmingRun = action === "delete-run" ? id : null;
@@ -1306,8 +1355,9 @@ document.addEventListener("click", (event) => {
 
 window.addEventListener("hashchange", () => {
   confirmingRun = null;
-  if (route().page !== "progress") state.progressRuns = null;
-  render();
+  const { page, id } = route();
+  if (page !== "progress") state.progressRuns = null;
+  if (page !== "batches" || !id || id === legacyBatch.id || state.batches.some(batch => String(batch.id) === id)) render();
   refresh();
 });
 

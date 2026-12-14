@@ -1,4 +1,4 @@
-"""SQLite persistence for prompts, immutable run inputs, and evaluation results."""
+"""SQLite persistence for prompts, test batches, runs, and evaluation results."""
 
 import json
 import re
@@ -31,8 +31,15 @@ CREATE TABLE IF NOT EXISTS inputs (
     UNIQUE(prompt_id, cli_version)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS batches (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
+    batch_id INTEGER REFERENCES batches(id),
     prompt_id INTEGER NOT NULL REFERENCES prompts(id),
     prompt_revision INTEGER NOT NULL,
     prompt_name TEXT NOT NULL,
@@ -71,7 +78,7 @@ INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
 """
 
 RUN_SUMMARY = """
-id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
+id, batch_id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, codebase, advertiser, agent, model, status,
 created_at, installation_score, error, discovery_json,
 coalesce(json_extract(result_json, '$.environment_failure'), 0) AS environment_failure,
 json_extract(result_json, '$.rubric_version') AS rubric_version,
@@ -133,11 +140,14 @@ class Store:
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 self._rename_browser_pixel(db)
                 db.execute("PRAGMA user_version = 1")
-            if "input_id" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
+            run_columns = {row["name"] for row in db.execute("PRAGMA table_info(runs)")}
+            if "input_id" not in run_columns:
                 db.execute("ALTER TABLE runs ADD COLUMN input_id INTEGER REFERENCES inputs(id)")
                 db.execute("ALTER TABLE runs ADD COLUMN cli_version TEXT")
-            if "discovery_json" not in {row["name"] for row in db.execute("PRAGMA table_info(runs)")}:
+            if "discovery_json" not in run_columns:
                 db.execute("ALTER TABLE runs ADD COLUMN discovery_json TEXT")
+            if "batch_id" not in run_columns:
+                db.execute("ALTER TABLE runs ADD COLUMN batch_id INTEGER REFERENCES batches(id)")
             for row in db.execute("""SELECT id, requirements_json, evidence_json FROM runs
                                      WHERE evidence_json IS NOT NULL AND discovery_json IS NULL"""):
                 summary = discovery_summary(json.loads(row["requirements_json"]), json.loads(row["evidence_json"]))
@@ -259,38 +269,56 @@ class Store:
     def create_run(self, prompt_id, codebase, agent, model, advertiser):
         return self.create_samples(prompt_id, codebase, agent, model, advertiser, 1)[0]
 
+    def batches(self):
+        with self.connection() as db:
+            return [dict(row) for row in db.execute("SELECT id, name, created_at FROM batches ORDER BY id DESC")]
+
+    def create_batch(self, name, codebases, agent, models, advertiser, count, input_id):
+        with self.connection() as db:
+            batch = dict(db.execute("INSERT INTO batches (name) VALUES (?) RETURNING *", (name,)).fetchone())
+            run_ids = self._insert_samples(db, None, codebases, agent, models, advertiser, count, input_id, batch["id"])
+            return {**batch, "run_ids": run_ids}
+
     def create_samples(self, prompt_id, codebase, agent, model, advertiser, count, input_id=None):
         with self.connection() as db:
-            version = None
-            if input_id is not None:
-                item = db.execute("SELECT * FROM inputs WHERE id = ?", (input_id,)).fetchone()
-                if item is None:
-                    raise LookupError("Input does not exist.")
-                prompt_id, version = item["prompt_id"], item["cli_version"]
-            prompt = db.execute("""SELECT * FROM prompts WHERE id = ?
-                                   AND id NOT IN (SELECT prompt_id FROM deleted_prompts)""", (prompt_id,)).fetchone()
-            if prompt is None:
-                raise LookupError("Prompt does not exist.")
-            template = prompt["text"]
-            if version:
-                snapshot(version)
-                package = f"@gravity-ai/tracking@{version}"
-                template = re.sub(r"@gravity-ai/tracking(?:@[\w.+~-]+)?(?![\w/-])", package, template)
-                template = f"Use the exact Gravity CLI package {package} for all Gravity commands.\n\n{template}"
+            return self._insert_samples(db, prompt_id, [codebase], agent, [model], advertiser, count, input_id)
+
+    @staticmethod
+    def _insert_samples(db, prompt_id, codebases, agent, models, advertiser, count, input_id, batch_id=None):
+        version = None
+        if input_id is not None:
+            item = db.execute("SELECT * FROM inputs WHERE id = ?", (input_id,)).fetchone()
+            if item is None:
+                raise LookupError("Input does not exist.")
+            prompt_id, version = item["prompt_id"], item["cli_version"]
+        prompt = db.execute("""SELECT * FROM prompts WHERE id = ?
+                               AND id NOT IN (SELECT prompt_id FROM deleted_prompts)""", (prompt_id,)).fetchone()
+        if prompt is None:
+            raise LookupError("Prompt does not exist.")
+        template = prompt["text"]
+        if version:
+            snapshot(version)
+            package = f"@gravity-ai/tracking@{version}"
+            template = re.sub(r"@gravity-ai/tracking(?:@[\w.+~-]+)?(?![\w/-])", package, template)
+            template = f"Use the exact Gravity CLI package {package} for all Gravity commands.\n\n{template}"
+        total = len(codebases) * len(models) * count
+        last_id = db.execute("UPDATE run_sequence SET last_id = last_id + ? RETURNING last_id", (total,)).fetchone()[0]
+        run_ids = list(range(last_id - total + 1, last_id + 1))
+        next_id = iter(run_ids)
+        escaped_advertiser = json.dumps(advertiser, ensure_ascii=False)[1:-1]
+        for codebase in codebases:
             prompt_text = template.replace("{{platform}}", codebase["platform"]).replace(
-                "{{advertiser}}", json.dumps(advertiser, ensure_ascii=False)[1:-1],
+                "{{advertiser}}", escaped_advertiser,
             )
-            run_ids = []
-            for _ in range(count):
-                run_id = db.execute("UPDATE run_sequence SET last_id = last_id + 1 RETURNING last_id").fetchone()[0]
-                db.execute("""
-                    INSERT INTO runs (id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, prompt_text,
-                        codebase, advertiser, requirements_json, agent, model, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
-                """, (run_id, input_id, version, prompt_id, prompt["revision"], prompt["name"], prompt_text, codebase["name"],
-                      advertiser, json.dumps(codebase), agent, model))
-                run_ids.append(run_id)
-            return run_ids
+            requirements = json.dumps(codebase)
+            db.executemany("""
+                INSERT INTO runs (id, batch_id, input_id, cli_version, prompt_id, prompt_revision, prompt_name, prompt_text,
+                    codebase, advertiser, requirements_json, agent, model, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')
+            """, ((next(next_id), batch_id, input_id, version, prompt_id, prompt["revision"], prompt["name"], prompt_text,
+                   codebase["name"], advertiser, requirements, agent, model)
+                  for model in models for _ in range(count)))
+        return run_ids
 
     def delete_run(self, run_id):
         with self.connection() as db:

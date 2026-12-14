@@ -40,6 +40,19 @@ def model_id(data):
     return value
 
 
+def run_settings(data):
+    agent = required_text(data, "agent", 30)
+    if agent != "CODEX_CLI":
+        raise ValueError("Select a model for the isolated Codex harness.")
+    advertiser = required_text({"advertiser": data.get("advertiser", "yipee")}, "advertiser", 120)
+    if not advertiser.isprintable():
+        raise ValueError("Advertiser must fit on one line.")
+    count = data.get("sample_size", 1)
+    if type(count) is not int or not 1 <= count <= 100:
+        raise ValueError("Sample size must be a whole number from 1 to 100.")
+    return agent, advertiser, count, identifier(data.get("input_id"))
+
+
 class Application:
     def __init__(self, store, catalog=None, simulator=None, judge=evaluate, investigator=investigate):
         self.store = store
@@ -65,29 +78,45 @@ class Application:
         self.simulator = simulator or simulate
         self.judge = judge
         self.investigator = investigator
-        self.jobs = ThreadPoolExecutor(max_workers=1)
+        self.jobs = ThreadPoolExecutor(max_workers=10)
         self.investigation_jobs = ThreadPoolExecutor(max_workers=1)
 
-    def launch(self, data):
-        name = required_text(data, "codebase", 120)
+    def _codebase(self, name):
         selected = next((item for item in self.catalog if item["name"] == name), None)
         if selected is None:
             raise LookupError("Codebase does not exist.")
-        agent = required_text(data, "agent", 30)
-        if agent != "CODEX_CLI":
-            raise ValueError("Select a model for the isolated Codex harness.")
-        advertiser = required_text({"advertiser": data.get("advertiser", "yipee")}, "advertiser", 120)
-        if not advertiser.isprintable():
-            raise ValueError("Advertiser must fit on one line.")
-        count = data.get("sample_size", 1)
-        if type(count) is not int or not 1 <= count <= 100:
-            raise ValueError("Sample size must be a whole number from 1 to 100.")
-        ids = self.store.create_samples(None, selected, agent, model_id(data), advertiser, count, identifier(data.get("input_id")))
-        for run_id in ids:
-            self.jobs.submit(self.run_simulation, run_id)
+        return selected
+
+    def launch(self, data):
+        selected = self._codebase(required_text(data, "codebase", 120))
+        agent, advertiser, count, input_id = run_settings(data)
+        ids = self.store.create_samples(None, selected, agent, model_id(data), advertiser, count, input_id)
+        self._queue_simulations(ids)
         if "sample_size" in data:
             return {"run_ids": ids}
         return self.store.run(ids[0])
+
+    def launch_batch(self, data):
+        name = required_text(data, "name", 120)
+        if not name.isprintable():
+            raise ValueError("Batch name must fit on one line.")
+        codebases = data.get("codebases")
+        if not isinstance(codebases, list) or not codebases:
+            raise ValueError("Select at least one codebase.")
+        models = data.get("models")
+        if not isinstance(models, list) or not models:
+            raise ValueError("Select at least one model.")
+        codebase_names = dict.fromkeys(required_text({"codebase": item}, "codebase", 120) for item in codebases)
+        selected = [self._codebase(item) for item in codebase_names]
+        models = list(dict.fromkeys(model_id({"model": item}) for item in models))
+        agent, advertiser, count, input_id = run_settings(data)
+        batch = self.store.create_batch(name, selected, agent, models, advertiser, count, input_id)
+        self._queue_simulations(batch["run_ids"])
+        return batch
+
+    def _queue_simulations(self, run_ids):
+        for run_id in run_ids:
+            self.jobs.submit(self.run_simulation, run_id)
 
     def run_simulation(self, run_id):
         self.store.transition(run_id, ("queued",), "running")
@@ -180,6 +209,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(app.store.inputs())
                 if path == "/api/prompts":
                     return self.respond(app.store.prompts())
+                if path == "/api/batches":
+                    return self.respond(app.store.batches())
                 if path == "/api/runs":
                     return self.respond(app.store.runs())
                 if path == "/api/progress":
@@ -212,6 +243,8 @@ class Handler(BaseHTTPRequestHandler):
                     ))
                 if path == "/api/runs":
                     return self.respond(app.launch(data), HTTPStatus.ACCEPTED)
+                if path == "/api/batches":
+                    return self.respond(app.launch_batch(data), HTTPStatus.ACCEPTED)
                 if match := re.fullmatch(r"/api/runs/(\d+)/evaluate", path):
                     return self.respond(app.launch_evaluation(identifier(int(match[1]))), HTTPStatus.ACCEPTED)
                 if match := re.fullmatch(r"/api/runs/(\d+)/investigate", path):
