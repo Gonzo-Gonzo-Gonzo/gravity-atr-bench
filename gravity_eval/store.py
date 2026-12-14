@@ -1,12 +1,14 @@
 """SQLite persistence for prompts, test batches, runs, and evaluation results."""
 
 import json
+import os
 import re
 import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from .snapshots import snapshot
 from .discovery import discovery_summary
@@ -128,10 +130,29 @@ def evidence_effort(evidence):
     return progress_effort(evidence.get("transcript"), evidence.get("diff"), evidence.get("outcome"))
 
 
+def seed_database(path):
+    # Publish a complete copy atomically, including when two servers start together.
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        staged = Path(temporary.name)
+    try:
+        shutil.copyfile(ROOT / "benchmarks" / "gravity-benchmarks.sqlite", staged)
+        try:
+            if os.name == "nt":
+                os.rename(staged, path)  # Windows refuses to replace an existing file.
+            else:
+                os.link(staged, path)
+        except FileExistsError:
+            pass
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 class Store:
     def __init__(self, path=DATABASE):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path == DATABASE and not self.path.exists():
+            seed_database(self.path)
         with self.connection() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
