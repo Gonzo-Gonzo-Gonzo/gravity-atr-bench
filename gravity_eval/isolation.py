@@ -77,6 +77,6 @@ def gateway_image_id() -> str:
         timeout=20,
     )
     image_id, _, contract = result.stdout.strip().partition(" ")
-    if result.returncode or not image_id.startswith("sha256:") or contract != "2":
+    if result.returncode or not image_id.startswith("sha256:") or contract != "3":
         raise RuntimeError(f"Build the Gravity gateway with docker build -t {GATEWAY_IMAGE} -f Dockerfile.gateway .")
     return image_id

@@ -6,23 +6,28 @@ The Codebases page also lists the local application collection. Each local entry
 
 ## Start the app
 
-Use Python 3.11+ with SQLite 3.37+, Node.js 22.13+, Docker with Linux containers, and the Codex CLI for agent sessions. On Windows, run these commands in WSL with Docker integration enabled. Gauge 0.37 requires a Unix host for local sessions.
+Use Python 3.11+ with SQLite 3.37+, Node.js 22.13+, and Docker with Linux containers. On Windows, run these commands in WSL with Docker integration enabled. `npm ci` installs Gauge 0.37, which requires a Unix host for local sessions.
 
 ```sh
 npm ci
 docker build -f Dockerfile.gateway -t gravity-eval-gateway:1 .
 docker build -f Dockerfile.runtime -t gravity-eval-runtime:1 .
-codex login
 python3 -m gravity_eval
 ```
 
-Open [the local app](http://127.0.0.1:8765). Use Inputs to pair a prompt revision with an exact Gravity CLI version. Create a child Input to test a different prompt or CLI. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose an Input, one or more codebases, and a Codex model. Use Evaluate after Gauge records the session. This release uses the Codex harness with provider-side web search disabled.
+Open [the local app](http://127.0.0.1:8765). Use Inputs to pair a prompt revision with an exact Gravity CLI version. Create a child Input to test a different prompt or CLI. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose an Input, one or more codebases, a coding agent, and its models. Use Evaluate after Gauge records the session. Provider-side web search is disabled for Codex runs.
+
+- **Codex CLI** accepts a local ChatGPT login (`codex login`) or an OpenAI API key.
+- **Claude Code** accepts a local Claude Code login (`claude auth login`) or an Anthropic API key.
+- **Pi** uses an [OpenRouter API key](https://openrouter.ai/settings/keys). OpenRouter bills model usage to that account.
+
+API-key runs use Gauge's containerized harness. Enter the key for the batch or set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENROUTER_API_KEY` in the app server's environment. Confirm the provider's usage charges before starting each API-key batch. The app does not save the key with the batch or run. For an existing installation, rerun the gateway build command above to enable OpenRouter access.
 
 Evaluation uses TypeSafe Jev. Set `TYPESAFE_API_KEY` in the app server's environment or put `TYPESAFE_API_KEY='your-key'` in `~/.config/gravity-eval/jev.env` on the machine running the server. The app reads that file when the environment variable is absent. Get a key from the [TypeSafe console](https://console.typesafe.ai).
 
 The run records the rendered prompt, codebase commit, and requirements at launch. The run directory under `.gravity/runs/` retains the Gauge artifacts, including the patch from the pinned base commit. SQLite holds the result and evidence for comparison. Editing a prompt starts a new revision in the prompt scorecard.
 
-On the test run page, use **Investigate errors** next to **Session timeline** and select a Codex model. The app uses the existing `codex login` on the machine running the server to analyze the saved evidence. The timeline shows a summary and arrows with explanations, and the **Findings** filter shows just the annotated steps. The latest successful investigation is saved with the run.
+**Investigate errors** becomes available on the test run page when the Codex CLI on the app server has an active ChatGPT login. It uses that login to analyze saved evidence from any harness. The timeline shows a summary and arrows with explanations, and the **Findings** filter shows just the annotated steps. The latest successful investigation is saved with the run.
 
 ## What the evaluation measures
 

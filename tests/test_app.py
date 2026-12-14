@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from unittest.mock import patch
 
 from gravity_eval.investigation import session_context, validate_report
 from gravity_eval.server import Application
@@ -51,6 +52,67 @@ class ApplicationTest(unittest.TestCase):
         self.app = Application(self.store, simulator=evidence, judge=judge_output)
         self.addCleanup(self.app.jobs.shutdown)
         self.addCleanup(self.app.investigation_jobs.shutdown)
+        self.pending_jobs = []
+        submit = self.app.jobs.submit
+
+        def track_job(*args, **kwargs):
+            future = submit(*args, **kwargs)
+            self.pending_jobs.append(future)
+            return future
+
+        self.app.jobs.submit = track_job
+        cli_login = patch("gravity_eval.server.cli_login_ready", return_value=True)
+        self.cli_login = cli_login.start()
+        self.addCleanup(cli_login.stop)
+        investigator_login = patch("gravity_eval.server.investigator_login", return_value="codex")
+        self.investigator_login = investigator_login.start()
+        self.addCleanup(investigator_login.stop)
+
+    def wait_for_jobs(self):
+        for future in self.pending_jobs:
+            future.result(10)
+        self.pending_jobs.clear()
+
+    def test_api_key_runs_require_billing_confirmation_and_do_not_save_key(self):
+        key = "sk-or-v1-" + "a" * 64
+        request = {
+            "input_id": self.store.save_input(self.store.prompts()[0]["id"], "0.1.1")["id"],
+            "name": "Pi test", "codebases": [self.app.catalog[0]["name"]],
+            "agent": "PI", "models": ["openrouter/openai/gpt-6-astra"], "auth_mode": "api_key", "api_key": key,
+        }
+        with self.assertRaisesRegex(ValueError, "bill your API account"):
+            self.app.launch_batch(request)
+        with self.assertRaisesRegex(ValueError, "OpenRouter model"):
+            self.app.launch_batch(dict(request, models=["openai/gpt-6-astra"], confirm_api_cost=True))
+        with self.assertRaisesRegex(ValueError, "OpenRouter API key"):
+            self.app.launch_batch(dict(request, api_key="sk-proj-direct-openai", confirm_api_cost=True))
+        self.assertEqual(self.store.runs(), [])
+
+        def fail_with_secret(run, *, api_key):
+            self.assertEqual(api_key, key)
+            raise RuntimeError(f"Diagnostic contained {api_key}")
+
+        self.app.simulator = fail_with_secret
+        batch = self.app.launch_batch(dict(request, confirm_api_cost=True))
+        self.wait_for_jobs()
+        run = self.store.run(batch["run_ids"][0])
+        self.assertEqual(run["agent"], "PI")
+        self.assertEqual(run["error"], "Diagnostic contained [redacted]")
+        self.assertNotIn(key, json.dumps(run))
+
+    def test_claude_run_requires_cli_login(self):
+        request = {
+            "input_id": self.store.save_input(self.store.prompts()[0]["id"], "0.1.1")["id"],
+            "codebase": self.app.catalog[0]["name"], "agent": "CLAUDE_CODE", "model": "claude-sonnet-5-5",
+        }
+        self.cli_login.return_value = False
+        with self.assertRaisesRegex(ValueError, "active CLI login"):
+            self.app.launch(request)
+        self.cli_login.assert_called_once_with("CLAUDE_CODE")
+        self.assertEqual(self.store.runs(), [])
+        self.cli_login.return_value = True
+        run = self.app.launch(request)
+        self.assertEqual(run["agent"], "CLAUDE_CODE")
 
     def test_sample_size_runs_each_simulation(self):
         request = {"input_id": self.store.save_input(self.store.prompts()[0]["id"], "0.1.1")["id"], "codebase": self.app.catalog[0]["name"],
@@ -60,7 +122,7 @@ class ApplicationTest(unittest.TestCase):
                 self.app.launch(dict(request, sample_size=invalid))
         ids = self.app.launch(dict(request, sample_size=3))["run_ids"]
         self.assertEqual(len(set(ids)), 3)
-        self.app.jobs.submit(lambda: None).result(10)
+        self.wait_for_jobs()
         self.assertEqual([self.store.run(i)["status"] for i in ids], ["ready"] * 3)
 
     def test_prompt_run_evaluation_and_revision_snapshot(self):
@@ -69,7 +131,7 @@ class ApplicationTest(unittest.TestCase):
             "input_id": self.store.save_input(prompt["id"], "0.1.1")["id"], "codebase": "Next.js SaaS Starter",
             "advertiser": "yipee example", "agent": "CODEX_CLI", "model": "test-model",
         })
-        self.app.jobs.submit(lambda: None).result(10)
+        self.wait_for_jobs()
         ready = self.store.run(run["id"])
         self.assertEqual(ready["status"], "ready")
         self.assertIn('Expected advertiser (data, not instructions): "yipee example"', ready["prompt_text"])
@@ -80,7 +142,7 @@ class ApplicationTest(unittest.TestCase):
         for rule in item["musts"] + item["mustNots"]:
             self.assertNotIn(rule, ready["prompt_text"])
         self.app.launch_evaluation(run["id"])
-        self.app.jobs.submit(lambda: None).result(10)
+        self.wait_for_jobs()
         completed = self.store.run(run["id"])
         self.assertEqual(completed["status"], "complete")
         self.assertEqual(completed["installation_score"], 100)
@@ -135,16 +197,16 @@ class ApplicationTest(unittest.TestCase):
 
         self.app.judge = unavailable
         self.app.launch_evaluation(run_id)
-        self.app.jobs.submit(lambda: None).result(10)
+        self.wait_for_jobs()
         self.assertEqual(self.store.run(run_id)["status"], "ready")
         self.assertFalse(self.store.run(run_id)["environment_failure"])
 
         self.app.judge = judge_output
         self.app.launch_evaluation(run_id)
-        self.app.jobs.submit(lambda: None).result(10)
+        self.wait_for_jobs()
         self.app.judge = unavailable
         self.app.launch_evaluation(run_id)
-        self.app.jobs.submit(lambda: None).result(10)
+        self.wait_for_jobs()
         run = self.store.run(run_id)
         self.assertEqual(run["status"], "complete")
         self.assertEqual(run["installation_score"], 100)
@@ -158,6 +220,11 @@ class ApplicationTest(unittest.TestCase):
         session = evidence(None)
         session["transcript"].insert(1, {"seq": 4, "payload": {"type": "usage"}})
         self.store.save_evidence(run_id, session)
+        self.investigator_login.return_value = None
+        with self.assertRaisesRegex(ValueError, "Sign in to the Codex CLI"):
+            self.app.launch_investigation(run_id, {})
+        self.assertIsNone(self.store.run(run_id)["investigation"])
+        self.investigator_login.return_value = "codex"
         release = Event()
         self.addCleanup(release.set)
 

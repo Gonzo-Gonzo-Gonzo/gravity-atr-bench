@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -8,6 +9,31 @@ from gravity_eval import gauge
 
 
 class GaugeTests(unittest.TestCase):
+    @patch.dict(gauge.os.environ, {"OPENAI_API_KEY": "ambient-openai", "ANTHROPIC_API_KEY": "ambient-anthropic",
+                                  "OPENROUTER_API_KEY": "ambient-openrouter"})
+    @patch("gravity_eval.gauge.subprocess.run")
+    def test_explicit_profiles_keep_api_keys_out_of_command_arguments(self, launch):
+        launch.return_value = CompletedProcess([], 0)
+        with TemporaryDirectory() as directory:
+            gauge.create_profile(directory, "CLAUDE_CODE")
+            cli_command = launch.call_args.args[0]
+            cli_env = launch.call_args.kwargs["env"]
+            self.assertEqual(cli_command[cli_command.index("--auth") + 1], "access_token")
+            self.assertNotIn("GRAVITY_RUN_API_KEY", cli_env)
+
+            gauge.create_profile(directory, "PI", "fake-selected-key")
+            key_command = launch.call_args.args[0]
+            key_env = launch.call_args.kwargs["env"]
+            self.assertEqual(key_command[key_command.index("--provider") + 1], "openrouter")
+            self.assertEqual(key_command[key_command.index("--auth") + 1], "api_key")
+            self.assertNotIn("fake-selected-key", key_command)
+            self.assertEqual(key_env["GRAVITY_RUN_API_KEY"], "fake-selected-key")
+            for env in (cli_env, key_env):
+                self.assertEqual(env["XDG_CONFIG_HOME"], directory)
+                self.assertNotIn("OPENAI_API_KEY", env)
+                self.assertNotIn("ANTHROPIC_API_KEY", env)
+                self.assertNotIn("OPENROUTER_API_KEY", env)
+
     def test_local_run_attaches_selected_bundle_and_advertiser_fixture(self):
         from gravity_eval.isolation import fixture_for
 

@@ -11,6 +11,7 @@ from fixtures import Fixtures, normalize
 UPSTREAMS = {
     "docs.trygravity.com",
     "api.openai.com",
+    "openrouter.ai",
     "chatgpt.com",
     "auth.openai.com",
     "api.anthropic.com",

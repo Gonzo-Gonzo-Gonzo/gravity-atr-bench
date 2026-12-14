@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 from .snapshots import snapshot
 from .isolation import gateway_image_id
@@ -16,6 +17,51 @@ GAUGE_CLI = ROOT / "node_modules" / "@withgauge" / "cli" / "dist" / "index.js"
 RUNS = ROOT / ".gravity" / "runs"
 RUNTIME_IMAGE = "gravity-eval-runtime:1"
 GATEWAY_ACTIONS = ("conversion", "fixture", "blocked", "body-denied")
+PROVIDERS = {"CODEX_CLI": "openai", "CLAUDE_CODE": "anthropic", "PI": "openrouter"}
+API_KEY_VARIABLES = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
+                     "openrouter": "OPENROUTER_API_KEY"}
+PROFILE = "gravity"
+
+
+def gauge_env():
+    excluded = {*API_KEY_VARIABLES.values(), "TYPESAFE_API_KEY", "CODEX_API_KEY",
+                "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
+    return {name: value for name, value in os.environ.items() if name not in excluded}
+
+
+def configured_api_key(agent):
+    return os.environ.get(API_KEY_VARIABLES[PROVIDERS[agent]], "").strip()
+
+
+def create_profile(directory, agent, api_key=None):
+    env = {**gauge_env(), "XDG_CONFIG_HOME": directory}
+    provider = PROVIDERS[agent]
+    options = ["--auth", "access_token"]
+    if api_key is not None:
+        env["GRAVITY_RUN_API_KEY"] = api_key
+        options = ["--auth", "api_key", "--env", "GRAVITY_RUN_API_KEY"]
+    result = subprocess.run(
+        ["node", str(GAUGE_CLI), "local", "profiles", "set", PROFILE,
+         "--agent", agent, "--provider", provider, *options, "-o", "json"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=10,
+    )
+    result.check_returncode()
+    return env
+
+
+def cli_login_ready(agent):
+    if agent == "PI" or not hasattr(os, "getuid") or not GAUGE_CLI.is_file():
+        return False
+    try:
+        with TemporaryDirectory(prefix="gravity-gauge-") as directory:
+            env = create_profile(directory, agent)
+            result = subprocess.run(
+                ["node", str(GAUGE_CLI), "local", "profiles", "inspect", PROFILE, "-o", "json"],
+                cwd=ROOT, env=env, capture_output=True, text=True, timeout=10,
+            )
+            return json.loads(result.stdout).get("ready") is True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
 
 
 def prepare_workspace(workspace, prompt, codebase, agent, model, fixture, cli_version=None):
@@ -136,14 +182,14 @@ def read_evidence(workspace, summary):
     }
 
 
-def simulate(run_id, prompt, codebase, agent, model, fixture, cli_version=None):
+def simulate(run_id, prompt, codebase, agent, model, fixture, cli_version=None, *, api_key=None):
     """Use a fresh persistent Gauge workspace for the given application run."""
     if not hasattr(os, "getuid"):
         raise RuntimeError("Gauge local runs need a Unix host. On Windows, start the app inside WSL.")
     if not GAUGE_CLI.is_file():
         raise RuntimeError("Install the pinned Gauge CLI with npm ci in the app directory.")
-    if agent != "CODEX_CLI" or not model.strip():
-        raise ValueError("Select Codex CLI and a model for the isolated runtime.")
+    if agent not in PROVIDERS or not model.strip():
+        raise ValueError("Select a supported coding agent and model.")
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", str(run_id)):
         raise ValueError("Invalid run ID.")
 
@@ -154,25 +200,34 @@ def simulate(run_id, prompt, codebase, agent, model, fixture, cli_version=None):
     prepare_workspace(workspace, prompt, codebase, agent, model, fixture, cli_version)
     command = [
         "node", str(GAUGE_CLI), "run", "--local", "--apply", "case.json",
-        "--gateway-image", gateway, "--runtime-image", runtime, "--yes", "-o", "json",
+        "--gateway-image", gateway, "--runtime-image", runtime,
+        "--profile", PROFILE, "--yes", "-o", "json",
     ]
     try:
-        result = subprocess.run(
-            command, cwd=workspace, capture_output=True, encoding="utf-8", errors="replace",
-            env={name: value for name, value in os.environ.items() if name != "TYPESAFE_API_KEY"},
-        )
+        with TemporaryDirectory(prefix="gravity-gauge-") as directory:
+            env = create_profile(directory, agent, api_key)
+            result = subprocess.run(
+                command, cwd=workspace, capture_output=True, encoding="utf-8", errors="replace", env=env,
+            )
     except OSError as exc:
         raise RuntimeError("Could not start Node.js for the installed Gauge CLI.") from exc
-    (workspace / "gauge.stderr.log").write_text(result.stderr, encoding="utf-8")
-    (workspace / "gauge.stdout.log").write_text(result.stdout, encoding="utf-8")
+    except subprocess.SubprocessError as exc:
+        raise RuntimeError("Could not configure Gauge credentials for this run.") from exc
+    stdout, stderr = result.stdout, result.stderr
+    if api_key:
+        stdout, stderr = stdout.replace(api_key, "[redacted]"), stderr.replace(api_key, "[redacted]")
+    (workspace / "gauge.stderr.log").write_text(stderr, encoding="utf-8")
+    (workspace / "gauge.stdout.log").write_text(stdout, encoding="utf-8")
     try:
-        batch = json.loads(result.stdout)
+        batch = json.loads(stdout)
         summary, = batch["runs"]
     except (ValueError, KeyError, TypeError) as exc:
-        detail = result.stderr.strip().splitlines()[-4:]
+        detail = stderr.strip().splitlines()[-4:]
         raise RuntimeError("Gauge did not complete a single local session. " + " ".join(detail)) from exc
     # Gauge can return an error status for a failed agent session with useful evidence.
     evidence = read_evidence(workspace, summary)
+    if api_key:
+        evidence = json.loads(json.dumps(evidence).replace(api_key, "[redacted]"))
     if cli_version:
         evidence["cli_snapshot"] = {"version": cli_version, "integrity": (workspace / "cli-integrity.txt").read_text().strip()}
     return evidence

@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .gauge import gauge_env
 from .judge import excerpt, json_list_excerpt
 
 INSTRUCTIONS = """Investigate this completed Gravity tracking benchmark from the supplied JSON evidence.
@@ -99,15 +100,33 @@ def validate_report(report, step_ids):
     return {"summary": " ".join(report["summary"].split())[:3000], "findings": findings[:12]}
 
 
-def investigate(run, model):
-    context, step_ids = session_context(run)
-    prompt = INSTRUCTIONS + "\nSession evidence (JSON):\n" + json.dumps(context, ensure_ascii=False)
+def codex_cli():
     codex = shutil.which("codex")
     if os.environ.get("WSL_DISTRO_NAME") and (not codex or codex.startswith("/mnt/")):
         # A non-login WSL shell can find the Windows npm shim before the Linux CLI.
         codex = shutil.which(str(Path.home() / ".local/bin/codex")) or codex
+    return codex
+
+
+def investigator_login():
+    codex = codex_cli()
+    if codex:
+        try:
+            result = subprocess.run([codex, "login", "status"], capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", timeout=5, env=gauge_env())
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if result.returncode == 0 and "logged in using chatgpt" in (result.stdout + result.stderr).casefold():
+            return codex
+    return None
+
+
+def investigate(run, model):
+    codex = investigator_login()
     if not codex:
-        raise RuntimeError("Install the Codex CLI where the app runs, then run `codex login`.")
+        raise RuntimeError("Sign in to the Codex CLI with ChatGPT to investigate this run.")
+    context, step_ids = session_context(run)
+    prompt = INSTRUCTIONS + "\nSession evidence (JSON):\n" + json.dumps(context, ensure_ascii=False)
     try:
         with TemporaryDirectory(prefix="gravity-investigation-") as directory:
             schema = Path(directory) / "report.schema.json"
@@ -124,7 +143,7 @@ def investigate(run, model):
             process = subprocess.run(
                 [*command, "-"], input=prompt, cwd=directory, capture_output=True,
                 encoding="utf-8", errors="replace", timeout=300,
-                env={key: value for key, value in os.environ.items() if key != "TYPESAFE_API_KEY"},
+                env=gauge_env(),
             )
             if process.returncode != 0:
                 diagnostic = process.stderr.casefold()

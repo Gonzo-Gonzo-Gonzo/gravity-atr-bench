@@ -440,6 +440,8 @@ td .grade-strip { height:6px; }
 }
 .run-models { display: grid; gap: 8px; min-width: 0; }
 .run-models .choices { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#run-api-auth .credential-confirmation { display: flex; align-items: baseline; gap: 8px; }
+.credential-confirmation input { width: auto; margin: 0; accent-color: var(--accent); }
 #run-total { margin-right: auto; color: var(--muted); }
 @media (max-width: 940px) {
   .run-editor #editor-fields { gap: 16px; }

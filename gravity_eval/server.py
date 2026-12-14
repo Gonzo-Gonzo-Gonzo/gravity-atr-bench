@@ -7,7 +7,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-from .investigation import TIMELINE_TYPES, investigate
+from .gauge import PROVIDERS, cli_login_ready, configured_api_key
+from .investigation import TIMELINE_TYPES, investigate, investigator_login
 from .snapshots import versions
 from .judge import evaluate
 from .store import ROOT, Store
@@ -42,8 +43,8 @@ def model_id(data):
 
 def run_settings(data):
     agent = required_text(data, "agent", 30)
-    if agent != "CODEX_CLI":
-        raise ValueError("Select a model for the isolated Codex harness.")
+    if agent not in PROVIDERS:
+        raise ValueError("Select a supported coding agent.")
     advertiser = required_text({"advertiser": data.get("advertiser", "yipee")}, "advertiser", 120)
     if not advertiser.isprintable():
         raise ValueError("Advertiser must fit on one line.")
@@ -51,6 +52,29 @@ def run_settings(data):
     if type(count) is not int or not 1 <= count <= 100:
         raise ValueError("Sample size must be a whole number from 1 to 100.")
     return agent, advertiser, count, identifier(data.get("input_id"))
+
+
+def run_api_key(agent, models, data):
+    mode = data.get("auth_mode", "cli")
+    if agent == "PI" and (mode != "api_key" or any(not model.startswith("openrouter/") for model in models)):
+        raise ValueError("For Pi, select an OpenRouter model and use an OpenRouter API key.")
+    if mode == "cli":
+        if not cli_login_ready(agent):
+            raise ValueError("An active CLI login is required for the selected coding agent.")
+        return None
+    if mode != "api_key":
+        raise ValueError("Choose CLI login or API key.")
+    if data.get("confirm_api_cost") is not True:
+        raise ValueError("Confirm the provider may bill your API account before starting a run.")
+    key = data.get("api_key", "")
+    if not isinstance(key, str):
+        raise ValueError("Enter a valid API key.")
+    key = key.strip() or configured_api_key(agent)
+    if agent == "PI" and not re.fullmatch(r"sk-or-v1-[0-9a-f]{64}", key):
+        raise ValueError("Enter an OpenRouter API key starting with sk-or-v1-.")
+    if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,512}", key):
+        raise ValueError("Enter a valid API key for the selected provider.")
+    return key
 
 
 class Application:
@@ -90,8 +114,10 @@ class Application:
     def launch(self, data):
         selected = self._codebase(required_text(data, "codebase", 120))
         agent, advertiser, count, input_id = run_settings(data)
-        ids = self.store.create_samples(None, selected, agent, model_id(data), advertiser, count, input_id)
-        self._queue_simulations(ids)
+        model = model_id(data)
+        api_key = run_api_key(agent, [model], data)
+        ids = self.store.create_samples(None, selected, agent, model, advertiser, count, input_id)
+        self._queue_simulations(ids, api_key)
         if "sample_size" in data:
             return {"run_ids": ids}
         return self.store.run(ids[0])
@@ -110,21 +136,24 @@ class Application:
         selected = [self._codebase(item) for item in codebase_names]
         models = list(dict.fromkeys(model_id({"model": item}) for item in models))
         agent, advertiser, count, input_id = run_settings(data)
+        api_key = run_api_key(agent, models, data)
         batch = self.store.create_batch(name, selected, agent, models, advertiser, count, input_id)
-        self._queue_simulations(batch["run_ids"])
+        self._queue_simulations(batch["run_ids"], api_key)
         return batch
 
-    def _queue_simulations(self, run_ids):
+    def _queue_simulations(self, run_ids, api_key):
         for run_id in run_ids:
-            self.jobs.submit(self.run_simulation, run_id)
+            self.jobs.submit(self.run_simulation, run_id, api_key)
 
-    def run_simulation(self, run_id):
+    def run_simulation(self, run_id, api_key=None):
         self.store.transition(run_id, ("queued",), "running")
         run = self.store.run(run_id)
         try:
-            self.store.save_evidence(run_id, self.simulator(run))
+            result = self.simulator(run, api_key=api_key) if api_key else self.simulator(run)
+            self.store.save_evidence(run_id, result)
         except Exception as exc:
-            self.store.save_error(run_id, "failed", str(exc))
+            message = str(exc)
+            self.store.save_error(run_id, "failed", message.replace(api_key, "[redacted]") if api_key else message)
 
     def launch_evaluation(self, run_id):
         previous = self.store.run(run_id)
@@ -158,6 +187,8 @@ class Application:
                 or any((event.get("payload") or {}).get("type") in TIMELINE_TYPES
                        for event in evidence.get("transcript") or [])):
             raise ValueError("This run has no recorded session steps to investigate.")
+        if not investigator_login():
+            raise ValueError("Sign in to the Codex CLI with ChatGPT to investigate this run.")
         self.store.start_investigation(run_id, model)
         self.investigation_jobs.submit(self.run_investigation, run, model)
         return self.store.run(run_id)["investigation"]
@@ -171,11 +202,12 @@ class Application:
             self.store.finish_investigation(run["id"], model, report=report)
 
 
-def simulate(run):
+def simulate(run, *, api_key=None):
     from .gauge import simulate as simulate_with_gauge
     from .isolation import GATEWAY_URL, PIXEL_ID, PIXEL_SCRIPT_URL, fixture_for
     fixture = fixture_for(run["advertiser"], "0.1.0" if run["cli_version"] == "0.1.0" else None)
-    evidence = simulate_with_gauge(run["id"], run["prompt_text"], run["requirements"], run["agent"], run["model"], fixture, run["cli_version"])
+    evidence = simulate_with_gauge(run["id"], run["prompt_text"], run["requirements"], run["agent"],
+                                   run["model"], fixture, run["cli_version"], api_key=api_key)
     evidence["fixture_context"] = {
         "advertiser": run["advertiser"], "pixel_id": PIXEL_ID,
         "pixel_script_url": PIXEL_SCRIPT_URL, "gateway_url": GATEWAY_URL,
@@ -211,6 +243,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(versions())
                 if path == "/api/catalog":
                     return self.respond(app.catalog)
+                if path == "/api/harness-credentials":
+                    return self.respond({agent: {"cli": cli_login_ready(agent),
+                                                 "api_key": bool(configured_api_key(agent))}
+                                         for agent in PROVIDERS})
+                if path == "/api/investigator-login":
+                    return self.respond({"ready": bool(investigator_login())})
                 if path == "/api/inputs":
                     return self.respond(app.store.inputs())
                 if path == "/api/prompts":

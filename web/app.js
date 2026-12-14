@@ -836,8 +836,11 @@ function sessionTimeline(run) {
   return `<section class="card spaced timeline">
     <div class="section-heading"><h2>Session timeline</h2>
       ${investigation?.status === "running" ? '<button type="button" class="quiet" disabled>Investigating…</button>' :
-        canInvestigate ? button(investigation?.report ? "Investigate again" : "Investigate errors", "investigate", run.id) : ""}
+        canInvestigate && state.investigatorReady ? button(investigation?.report ? "Investigate again" : "Investigate errors", "investigate", run.id) : ""}
     </div>
+    ${canInvestigate && investigation?.status !== "running" && !state.investigatorReady ?
+      `<p class="muted small">Sign in to the Codex CLI with ChatGPT to investigate this run.
+        <button type="button" class="quiet" data-action="check-investigator">Check login</button></p>` : ""}
     ${investigationSummary(investigation)}
     <div class="step-filters" aria-label="Timeline filters">${filters.map(([key, label]) => {
         const count = entries.filter(item => key === "all" || (key === "findings" ? item.annotated : item.kind === key)).length;
@@ -995,7 +998,7 @@ async function refresh() {
   const { page, id } = route();
   const detailPath = page === "runs" && id && /^[a-zA-Z0-9_-]+$/.test(id) ? `/api/runs/${id}` : null;
   try {
-    const [catalogData, cliVersions, inputs, prompts, batches, runs, detail] = await Promise.all([
+    const [catalogData, cliVersions, inputs, prompts, batches, runs, detail, investigator] = await Promise.all([
       state.loaded ? state.catalog : api("/api/catalog"),
       api("/api/cli-versions"),
       api("/api/inputs"),
@@ -1003,6 +1006,7 @@ async function refresh() {
       api("/api/batches"),
       api(page === "progress" ? "/api/progress" : "/api/runs"),
       detailPath ? api(detailPath) : null,
+      detailPath ? api("/api/investigator-login") : null,
     ]);
     if (request !== refreshCount) return;
     if (page === "progress") {
@@ -1014,7 +1018,8 @@ async function refresh() {
         }
       }
     }
-    Object.assign(state, { catalog: catalogData, cliVersions, inputs, prompts, batches, runs, detail, loaded: true });
+    Object.assign(state, { catalog: catalogData, cliVersions, inputs, prompts, batches, runs, detail,
+      investigatorReady: Boolean(investigator?.ready), loaded: true });
     render();
   } catch (error) {
     if (request !== refreshCount) return;
@@ -1109,6 +1114,16 @@ const codexModels = [
   ["gpt-5.6-luna", "GPT-5.6 Luna"],
 ];
 
+const agents = {
+  CODEX_CLI: { label: "Codex CLI", provider: "OpenAI", login: "codex login", models: codexModels },
+  CLAUDE_CODE: { label: "Claude Code", provider: "Anthropic", login: "claude auth login", models: [
+    ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-4-8", "Claude Opus 4.8"],
+  ] },
+  PI: { label: "Pi", provider: "OpenRouter", models: [
+    ["openrouter/openai/gpt-6-astra", "GPT-6 Astra"], ["openrouter/anthropic/claude-opus-4.8", "Claude Opus 4.8"],
+  ] },
+};
+
 const runFilters = [
   ["businessCategory", "Business category"],
   ["framework", "Framework"],
@@ -1192,34 +1207,88 @@ function startBatch(inputId, codebaseName) {
     </section>
     <section class="run-settings" aria-labelledby="run-settings-title">
       <h3 id="run-settings-title">Test run settings</h3>
+      <div class="batch-setup">
+        <label>Coding agent<select name="agent">${selectOptions(Object.entries(agents).map(([id, agent]) => [id, agent.label]))}</select></label>
+        <label>Credentials<select name="auth_mode">${selectOptions([["cli", "CLI login"], ["api_key", "API key"]])}</select></label>
+      </div>
+      <div id="run-cli-auth">
+        <p id="run-cli-status" class="muted small" aria-live="polite"></p>
+        <button type="button" class="quiet" id="check-harness-login">Check login</button>
+      </div>
+      <div id="run-api-auth" hidden>
+        <label><span id="run-api-label">API key</span><input name="api_key" type="password" autocomplete="off" maxlength="512" spellcheck="false" aria-describedby="run-api-status"></label>
+        <p id="run-api-status" class="muted small"></p>
+        <p id="run-openrouter-key" class="small" hidden><a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Create an OpenRouter API key</a></p>
+        <label class="credential-confirmation"><input name="confirm_api_cost" type="checkbox" aria-describedby="run-api-warning"> I agree to use the paid API for this batch.</label>
+        <p id="run-api-warning" class="muted small">The provider will bill your API account for model usage. Each simulation can incur charges.</p>
+      </div>
       <fieldset class="run-models"><legend>Models</legend>
         <div class="run-picker-actions">
           <button type="button" class="quiet" id="models-all">Select all</button>
           <button type="button" class="quiet" id="models-clear">Clear models</button>
         </div>
-        <div class="choices">${codexModels.map(([id, label]) =>
-          `<label><input name="model" type="checkbox" value="${escape(id)}"> ${escape(label)}</label>`).join("")}</div>
+        <div class="choices" id="run-model-choices"></div>
       </fieldset>
       <label>Simulations per codebase and model<input name="sample_size" type="number" min="1" max="100" required value="1"></label>
       <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
-      <input name="agent" type="hidden" value="CODEX_CLI">
     </section>
   `, "Start test batch", async (fields) => {
     const codebases = choices.filter(choice => choice.checked).map(choice => choice.value);
-    const selectedModels = models.filter(model => model.checked).map(model => model.value);
+    const selectedModels = modelChoices().filter(model => model.checked && !model.matches(":disabled")).map(model => model.value);
     if (!fields.name.trim()) throw new Error("Enter a batch name.");
     if (!codebases.length) throw new Error("Select at least one codebase.");
     if (!selectedModels.length) throw new Error("Select at least one model.");
     const batch = await api("/api/batches", {
       name: fields.name.trim(), input_id: Number(fields.input_id), advertiser: fields.advertiser,
       agent: fields.agent, sample_size: Number(fields.sample_size), codebases, models: selectedModels,
+      auth_mode: fields.auth_mode, api_key: fields.api_key, confirm_api_cost: fields.confirm_api_cost === "on",
     });
     location.hash = batchHref(batch.id);
     const count = batch.run_ids.length;
     notice(count === 1 ? "1 test run queued." : `${count} test runs queued.`);
   }, { runPicker: true });
   const choices = [...$("#editor-fields").querySelectorAll('[name="codebase"]')];
-  const models = [...$("#editor-fields").querySelectorAll('[name="model"]')];
+  const modelFields = $("#run-model-choices");
+  const modelChoices = () => [...modelFields.querySelectorAll('[name="model"]')];
+  const form = $("#editor-form").elements;
+  const agentSelect = form.namedItem("agent");
+  const authSelect = form.namedItem("auth_mode");
+  const apiKey = form.namedItem("api_key");
+  const confirmation = form.namedItem("confirm_api_cost");
+  const cliOption = authSelect.querySelector('[value="cli"]');
+  const cliStatus = $("#run-cli-status");
+  const loginButton = $("#check-harness-login");
+  let credentials = {};
+  let checking = false;
+  function updateCredentials() {
+    const agent = agents[agentSelect.value];
+    const isPi = agentSelect.value === "PI";
+    const available = credentials[agentSelect.value] || {};
+    const usingKey = authSelect.value === "api_key";
+    $("#run-cli-auth").hidden = usingKey;
+    $("#run-api-auth").hidden = !usingKey;
+    cliStatus.textContent = checking ? "Checking CLI login…" : available.cli ? "CLI login detected." :
+      `Run \`${agent.login}\` on the machine running Gravity, then check login.`;
+    $("#run-api-label").textContent = `${agent.provider} API key`;
+    $("#run-openrouter-key").hidden = !isPi;
+    $("#run-api-status").textContent = available.api_key ?
+      "Leave blank to use the key configured on the app server." : "Enter a key to enable the models for this batch.";
+    apiKey.disabled = !usingKey;
+    apiKey.required = usingKey && !available.api_key;
+    confirmation.disabled = !usingKey;
+    confirmation.required = usingKey;
+    const ready = usingKey ? Boolean(apiKey.value.trim() || available.api_key) : Boolean(available.cli) && !checking;
+    const fieldset = modelFields.closest("fieldset");
+    fieldset.disabled = !ready;
+    if (!ready) modelChoices().forEach(model => { model.checked = false; });
+  }
+  function updateAgent() {
+    const agent = agents[agentSelect.value];
+    cliOption.disabled = !agent.login;
+    if (!agent.login) authSelect.value = "api_key";
+    modelFields.innerHTML = agent.models.map(([id, label]) =>
+      `<label><input name="model" type="checkbox" value="${escape(id)}"> ${escape(label)}</label>`).join("");
+  }
   const filterControls = [...$("#editor-fields").querySelectorAll("[data-run-filter]")];
   const search = $("#run-search");
   const searchable = bases.map((base, index) =>
@@ -1241,15 +1310,45 @@ function startBatch(inputId, codebaseName) {
     $("#run-empty").hidden = matches > 0;
     $("#run-select").disabled = matches === 0;
     $("#run-clear").disabled = count === 0;
-    const modelCount = models.filter(model => model.checked).length;
+    const modelCount = modelChoices().filter(model => model.checked).length;
     const samples = Number($("#editor-form").elements.sample_size.value);
     const total = count * modelCount * samples;
     $("#run-total").textContent = `${count} codebase${count === 1 ? "" : "s"} selected · ${modelCount} model${modelCount === 1 ? "" : "s"} · ${total} test run${total === 1 ? "" : "s"}`;
   }
-  $("#editor-fields").oninput = updatePicker;
+  const editorFields = $("#editor-fields");
+  editorFields.oninput = event => {
+    if (event.target === agentSelect || event.target === authSelect || event.target === apiKey) {
+      if (event.target === agentSelect) updateAgent();
+      if (event.target !== apiKey) apiKey.value = "";
+      confirmation.checked = false;
+      updateCredentials();
+    }
+    updatePicker();
+  };
+  async function checkLogin() {
+    checking = true;
+    loginButton.disabled = true;
+    updateCredentials();
+    updatePicker();
+    try {
+      credentials = await api("/api/harness-credentials");
+    } catch (error) {
+      notice(error.message, true);
+    } finally {
+      if (modelFields.isConnected && $("#editor").open) {
+        checking = false;
+        loginButton.disabled = false;
+        updateCredentials();
+        updatePicker();
+      }
+    }
+  }
+  loginButton.onclick = checkLogin;
+  updateAgent();
+  checkLogin();
   for (const [id, checked] of [["models-all", true], ["models-clear", false]]) {
     document.getElementById(id).onclick = () => {
-      models.forEach(model => { model.checked = checked; });
+      modelChoices().forEach(model => { model.checked = checked; });
       updatePicker();
     };
   }
@@ -1285,6 +1384,11 @@ $("#editor-form").addEventListener("submit", async (event) => {
   } finally {
     submit.disabled = false;
   }
+});
+
+$("#editor").addEventListener("close", () => {
+  const password = $("#editor-fields input[name=api_key]");
+  if (password) password.value = "";
 });
 
 document.addEventListener("change", (event) => {
@@ -1338,6 +1442,7 @@ document.addEventListener("click", (event) => {
     document.querySelector(`[data-action="${next}"][data-id="${id}"]`)?.focus({ preventScroll: true });
   }
   if (action === "confirm-delete") deleteRun(id);
+  if (action === "check-investigator") refresh();
   if (action === "investigate") {
     const previous = state.detail?.investigation?.model;
     const options = [["", "CLI default"], ...codexModels];
