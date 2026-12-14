@@ -420,6 +420,18 @@ class Store:
             if cursor.rowcount != 1:
                 raise ValueError("This job cannot start in its current state.")
 
+    def start_batch_evaluation(self, batch_id):
+        with self.connection() as db:
+            if batch_id is not None and db.execute("SELECT 1 FROM batches WHERE id = ?", (batch_id,)).fetchone() is None:
+                raise LookupError("Test batch does not exist.")
+            rows = db.execute("""
+                UPDATE runs SET status = 'evaluating', error = NULL
+                WHERE batch_id IS ? AND status = 'ready'
+                    AND EXISTS (SELECT 1 FROM json_each(evidence_json))
+                RETURNING id
+            """, (batch_id,)).fetchall()
+            return sorted(row["id"] for row in rows)
+
     def save_evidence(self, run_id, evidence):
         with self.connection() as db:
             row = db.execute("SELECT requirements_json FROM runs WHERE id = ?", (run_id,)).fetchone()

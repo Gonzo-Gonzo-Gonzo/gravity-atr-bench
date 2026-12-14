@@ -137,6 +137,12 @@ class Application:
         self.jobs.submit(self.run_evaluation, run_id, previous_status)
         return self.store.run(run_id)
 
+    def launch_batch_evaluation(self, batch_id):
+        run_ids = self.store.start_batch_evaluation(batch_id)
+        for run_id in run_ids:
+            self.jobs.submit(self.run_evaluation, run_id, "ready")
+        return {"run_ids": run_ids}
+
     def run_evaluation(self, run_id, previous_status):
         try:
             self.store.save_evaluation(run_id, self.judge(self.store.run(run_id)))
@@ -245,6 +251,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(app.launch(data), HTTPStatus.ACCEPTED)
                 if path == "/api/batches":
                     return self.respond(app.launch_batch(data), HTTPStatus.ACCEPTED)
+                if match := re.fullmatch(r"/api/batches/(\d+|legacy)/evaluate", path):
+                    batch_id = None if match[1] == "legacy" else identifier(int(match[1]))
+                    return self.respond(app.launch_batch_evaluation(batch_id), HTTPStatus.ACCEPTED)
                 if match := re.fullmatch(r"/api/runs/(\d+)/evaluate", path):
                     return self.respond(app.launch_evaluation(identifier(int(match[1]))), HTTPStatus.ACCEPTED)
                 if match := re.fullmatch(r"/api/runs/(\d+)/investigate", path):
