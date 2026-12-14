@@ -378,10 +378,10 @@ function revisionLabel(prompt) {
 }
 
 const progressMetrics = {
-  correctInstallation: { label: "Correct installation", unit: "%", numerator: "correct", denominator: "expected" },
+  correctInstallation: { label: "Correctly installed out of required events", unit: "%", numerator: "correct", denominator: "expected" },
   discovered: { label: "Event discovery", unit: "%", denominator: "expected" },
   installed: { label: "Event installed", unit: "%", numerator: "installed", denominator: "expected" },
-  correct: { label: "Correct", unit: "%", numerator: "correct", denominator: "installed" },
+  correct: { label: "Correct out of installed events", unit: "%", numerator: "correct", denominator: "installed" },
   partial: { label: "Partial", unit: "%", numerator: "partial", denominator: "installed" },
   missing: { label: "Not installed", unit: "%", numerator: "missing", denominator: "expected" },
   steps: { label: "Steps to completion", unit: "count" },
