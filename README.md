@@ -1,12 +1,14 @@
-# Gravity tracking evaluations
+# Gravity Tracking Evaluation Harnes
 
-Compare how coding agents follow Gravity's tracking setup prompt across pinned applications. The local app stores prompts and results in SQLite and shows the expected events, results by codebase and model, and evidence from each run.
+**Test whether a coding agent can install Gravity tracking in a real application and wire it to the right user actions.**
 
-The Codebases page also lists the local application collection. Each local entry uses a project-relative `repoPath` and an immutable `repoRef`. To inspect an application, clone its bundle from this directory and open the cloned README. For example, `git clone codebase-source/custom-cake-studio.bundle ../custom-cake-studio` checks out Juniper Cake Studio. Review status, pins and benchmark coverage are recorded in [CODEBASE_CATALOGUE_PROGRESS.md](CODEBASE_CATALOGUE_PROGRESS.md). For a local run the Gauge CLI passes the selected bundle into the evaluation runtime, which clones it before Gauge checks out the pinned commit. Rebuild the runtime image when upgrading an existing installation.
+Pick a Gravity CLI version, a setup prompt, and a set of applications. The harness runs the same task against pinned codebases, captures the resulting changes, and scores them against an event checklist for each application.
 
-## Start the app
+[Install](#install) · [Run a benchmark](#run-a-benchmark) · [How the sandbox works](#how-the-sandbox-works) · [Event requirements](#what-counts-as-a-successful-installation) · [Codebase catalog](#codebase-catalog) · [Where to take it next](#where-to-take-it-next)
 
-Use Python 3.11+ with SQLite 3.37+, Node.js 22.13+, and Docker with Linux containers. On Windows, run these commands in WSL with Docker integration enabled. `npm ci` installs Gauge 0.37, which requires a Unix host for local sessions.
+## Install
+
+You’ll need **Python 3.11+** with **SQLite 3.37+**, **Node.js 22.13+** with npm, and **Docker** running Linux containers. On Windows, use a WSL distribution with Docker integration enabled. Run the commands below from the repository root in that Linux shell.
 
 ```sh
 npm ci
@@ -15,38 +17,104 @@ docker build -f Dockerfile.runtime -t gravity-eval-runtime:1 .
 python3 -m gravity_eval
 ```
 
-Open [the local app](http://127.0.0.1:8765). Use Inputs to pair a prompt revision with an exact Gravity CLI version. Create a child Input to test a different prompt or CLI. A prompt can use `{{platform}}` and `{{advertiser}}`. Start a test to choose an Input, one or more codebases, a coding agent, and its models. Use Evaluate after Gauge records the session. Provider-side web search is disabled for Codex runs.
+Open [Gravity at localhost:8765](http://127.0.0.1:8765).
 
-- **Codex CLI** accepts a local ChatGPT login (`codex login`) or an OpenAI API key.
-- **Claude Code** accepts a local Claude Code login (`claude auth login`) or an Anthropic API key.
-- **Pi** uses an [OpenRouter API key](https://openrouter.ai/settings/keys). OpenRouter bills model usage to that account.
+**Connect a coding agent.** Sign in on the machine running the app with `codex login` or `claude auth login`. You can also enter an OpenAI or Anthropic API key when launching a batch. Pi uses OpenRouter. To configure keys on the server, use `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENROUTER_API_KEY`. The provider can bill API-key runs.
 
-API-key runs use Gauge's containerized harness. Enter the key for the batch or set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENROUTER_API_KEY` in the app server's environment. Confirm the provider's usage charges before starting each API-key batch. The app does not save the key with the batch or run. For an existing installation, rerun the gateway build command above to enable OpenRouter access.
+**Connect the evaluator.** Get a TypeSafe Jev key and set `TYPESAFE_API_KEY` before starting Gravity. The app also accepts a line such as `TYPESAFE_API_KEY='your-key'` in `~/.config/gravity-eval/jev.env`. [TypeSafe console](https://console.typesafe.ai)
 
-Evaluation uses TypeSafe Jev. Set `TYPESAFE_API_KEY` in the app server's environment or put `TYPESAFE_API_KEY='your-key'` in `~/.config/gravity-eval/jev.env` on the machine running the server. The app reads that file when the environment variable is absent. Get a key from the [TypeSafe console](https://console.typesafe.ai).
+## Run a benchmark
 
-The run records the rendered prompt, codebase commit, and requirements at launch. The run directory under `.gravity/runs/` retains the Gauge artifacts, including the patch from the pinned base commit. SQLite holds the result and evidence for comparison. Editing a prompt starts a new revision in the prompt scorecard.
+1. In **Inputs**, choose a setup prompt revision and a Gravity CLI version. Create a child Input to compare a change against its parent.
+2. In **Start a test**, choose the Input, codebases, agent, models, number of samples, and worker count.
+3. When the runs are ready, open the batch and select **Queue all for evaluation**. The run detail page shows the expected events, the agent transcript, the patch, and the evaluation. Use **Progress** to compare Inputs across models and codebases.
 
-**Investigate errors** becomes available on the test run page when the Codex CLI on the app server has an active ChatGPT login. It uses that login to analyze saved evidence from any harness. The timeline shows a summary and arrows with explanations, and the **Findings** filter shows just the annotated steps. The latest successful investigation is saved with the run.
+## How the sandbox works
 
-## What the evaluation measures
+Gauge runs each test in a Docker environment and checks out the codebase at the exact commit recorded in the catalog. A run gets the rendered prompt, selected model, and a synthetic advertiser. The app verifies the selected CLI archive in [`cli-snapshots/`](cli-snapshots) and pins the npm package version in the rendered prompt.
 
-- Define each codebase once in `cases/codebases.json` with an explicit `platform` for the prompt and `requirementsVersion: 4`. Each expected item, including the browser pixel, declares its `event`, repository-relative `fileHint`, `musts` and `mustNots`. Restart the app after catalog edits. Each run saves these criteria for judging.
-- Jev receives structured session data and the source patch in one request. The app records installation separately from correctness. An installed item is Correct when it meets all MUSTs and Partial otherwise. Violated MUST NOTs are reported separately. Discovery reflects the captured CLI plan and the agent's consideration or installation attempts.
-- The prompt score averages installation percentages for scored runs of the current revision. Jev also evaluates environment failure in the same request. Runs labeled `env failure` remain visible in history and are excluded from benchmark statistics. Agent implementation mistakes count in the score.
+**Every catalog entry uses the Gravity network fixture.** The applications provide realistic code and business flows. The fixture provides the Gravity services those flows need for setup and tracking. It answers account and capability checks, supplies the browser pixel script and configuration, and handles simulated event submissions. The gateway records observations that can be inspected alongside the transcript and patch. [Fixture implementation](gravity_eval/isolation.py)
 
-## Network isolation
+The gateway blocks unmatched Gravity requests. It permits the external services needed by the harness, including approved model, Git, package, and documentation endpoints. The simulated ship flow can push to a local bare Git repository. Live advertiser reporting, browser login approval, and hosted pull request creation require separate environments. [Gateway isolation checks](tests/test_isolation.py)
 
-The simulation uses the project's Docker gateway and a synthetic advertiser credential. Matching Gravity setup and event requests are answered by fixtures. Unmatched routes are blocked, including routes on unlisted Gravity hosts. The gateway allows the HTTPS documentation site and essential model, Git, and package endpoints. The shipped branch is exercised against a local bare Git repository and the CLI can print a simulated compare link. The hosted PR, live billing, and browser login approval flows require separate test environments. See [the fixture schema](schemas/fixture.schema.json) for the route format and [the isolation test](tests/test_isolation.py) for how egress is measured.
+## What counts as a successful installation
 
-Run the local test suite with:
+Each codebase has its own checklist in [`cases/codebases.json`](cases/codebases.json). Every entry names an event, points to a relevant file, and states what the implementation **must** do and **must not** do. Jev evaluates the saved session evidence and patch against these criteria.
 
-```sh
-python3 -m unittest discover -s tests
-```
+| Expected action | What the checklist looks for |
+| --- | --- |
+| Browser pixel | Load the configured pixel on the pages covered by the application’s layout. |
+| AddToCart or InitiateCheckout | Track a successful cart change or checkout handoff at the point where the app confirms it. |
+| Purchase | Track the application’s confirmed purchase boundary and use a stable event ID when required. |
+| CompleteRegistration | Track successful creation of a new account. Existing users signing in and failed validation are excluded. |
+| Lead or Schedule | Track a committed enquiry or booking. The exact boundary depends on the application. |
+| StartTrial or Subscribe | Track the applicable lifecycle milestone. A subscription checklist can require the first successful payment and exclude renewals and retries. |
 
-After building the gateway image, run the Docker egress probe:
+**For example**, Juniper Cake Studio must emit a server-side `Lead` after the enquiry is committed, use the enquiry reference as its stable event ID, and send the required payload to the benchmark advertiser. A form view, failed write, or confirmation page refresh must never generate that lead.
 
-```sh
-GRAVITY_TEST_DOCKER=1 python3 -m unittest discover -s tests -p test_isolation.py -v
-```
+Discovery, installation, and correctness are scored separately. An installed event is **Correct** when it satisfies every applicable MUST and **Partial** when it misses one or more. MUST NOT violations are reported separately. Runs flagged as environment failures are excluded from benchmark statistics.
+
+## Codebase catalog
+
+The catalog contains **41 pinned codebases**. **35 ship as local Git bundles** and **six are fetched from pinned upstream repositories**. The collection covers storefronts, SaaS, publishing, bookings, lead generation, and other common web workflows. Every entry expects the **Browser pixel**. The tables list the additional events each application is evaluated on.
+
+### Bundled codebases
+
+| Codebase | Framework | Additional events |
+| --- | --- | --- |
+| Juniper Cake Studio | Flask | `Lead` |
+| Clearpath Directory | fastapi | `Lead` |
+| Harbor Appointments | go | `Schedule` |
+| Sharetribe Marketplace Web Template | React / Express | `Purchase`, `Lead` |
+| Astro Starter Professional | Astro | — |
+| Swarm Newsletter | Cloudflare Workers / React | `Subscribe` |
+| Epic Stack | React Router | `CompleteRegistration` |
+| Full Stack FastAPI Template | FastAPI / React | `CompleteRegistration` |
+| Medusa Next.js Starter | Next.js / Medusa | `AddToCart`, `Purchase` |
+| BigCommerce Catalyst | Next.js / BigCommerce | `AddToCart` |
+| Wave SaaS Starter | Laravel / Livewire | `CompleteRegistration` |
+| CMSaas Starter | SvelteKit / Supabase | `InitiateCheckout` |
+| Plunk Email Platform | Next.js / Express | `CompleteRegistration` |
+| Crowdup | React Router / Supabase | `Purchase` |
+| Hemline Fit | WordPress / WooCommerce | `Lead`, `AddToCart` |
+| Blocklight | Ghost | — |
+| Kindling Donations | custom | `InitiateCheckout`, `Purchase` |
+| Papertrail Stationery | sveltekit | `AddToCart` |
+| Circuit Care | WordPress / WooCommerce | `Lead`, `AddToCart` |
+| Moss Tea | Django Oscar | `Lead` |
+| Northlight Studio | Nuxt | `Schedule` |
+| Fieldnote Learning | rails | `CompleteRegistration` |
+| Clearline Cleaning Bids | Koa / PostgreSQL | `Lead` |
+| Field School Workshops | Eleventy / Netlify Functions / PostgreSQL | `Schedule` |
+| Harbor Reading Room | ASP.NET Core Razor Pages / SQLite | `Lead` |
+| Ridgeway Outdoors | django | `AddToCart` |
+| Civic Grants Consultation | Go net/http | `Lead` |
+| Cedar Table Reservations | Express / PostgreSQL | `Schedule` |
+| Northstar Music Lessons | Sinatra / SQLite | `Schedule` |
+| Loomledger | Laravel | `InitiateCheckout`, `Subscribe` |
+| Bench Market | Ruby on Rails | `Lead`, `CompleteRegistration` |
+| Harbor Property | WordPress | `Lead` |
+| Clearpath Advisory | Astro | `Lead` |
+| Luma Gather | FastAPI | `Schedule` |
+| Spoke and Spanner | laravel | `AddToCart` |
+
+### Pinned upstream codebases
+
+| Codebase | Framework | Additional events |
+| --- | --- | --- |
+| Django Oscar sandbox | Django Oscar | `AddToCart`, `InitiateCheckout`, `Purchase`, `CompleteRegistration` |
+| Vercel Shop | Next.js | `AddToCart`, `InitiateCheckout` |
+| WooCommerce | WordPress | `AddToCart`, `InitiateCheckout`, `Purchase`, `CompleteRegistration` |
+| Next.js SaaS Starter | Next.js | `CompleteRegistration`, `InitiateCheckout`, `StartTrial`, `Subscribe` |
+| Cal.diy | Next.js | `Schedule`, `CompleteRegistration` |
+| Ghost | Ghost | `CompleteRegistration`, `StartTrial`, `Subscribe` |
+
+See the [catalog notes](CODEBASE_CATALOGUE_PROGRESS.md) for coverage and review status.
+
+## Where to take it next
+
+Develop the harness to simulate **multiple rounds of software development**. Start with a baseline application, install tracking, change the application, and run the CLI again. Check that it detects the new user journeys, chooses the right events and properties, and continues to track existing actions without duplicates.
+
+A good first scenario is a merchant adding a new product section. As soon as the section is added, the CLI should recognize the relevant product views and clicks, configure their tracking, and connect them to downstream cart and purchase events. The harness should verify that those events fire on real user actions and show up in the intended funnel.
+
+Use those simulations to turn Gravity’s event tracking screen into a **full-featured analytics tool with funnels**. A small business should be able to see where visitors discover products, start checkout, and drop off without maintaining instrumentation by hand. If SMBs and startups can get useful analytics with almost no setup, Gravity can become a tool they use every day to understand their websites. That daily use gives Gravity a natural place to introduce advertising when those businesses are ready to grow.
