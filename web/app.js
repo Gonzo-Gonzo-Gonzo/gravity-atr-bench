@@ -193,7 +193,10 @@ function batchDetail(id) {
     ["Correct event coverage", score(stats.expected ? 100 * stats.correct / stats.expected : null), stats.expected ? `${stats.correct} of ${stats.expected} expected items correct` : ""],
     ["Environment failures", stats.environmentFailures, "Excluded from success and coverage"],
   ];
-  return back + heading(batch.name, batch.created_at ? `Created ${date(batch.created_at)}` : "Test runs created before named batches.", queueEvaluation) + `
+  const retryFailed = batch !== legacyBatch && runs.some(run => run.status === "failed")
+    ? button("Retry failed runs", "retry-failed", id) : "";
+  const rerun = batch !== legacyBatch && runs.length ? button("Rerun batch", "rerun-batch", id) : "";
+  return back + heading(batch.name, batch.created_at ? `Created ${date(batch.created_at)}` : "Test runs created before named batches.", retryFailed + rerun + queueEvaluation) + `
     <dl class="batch-metrics">
       ${metrics.map(([label, value, description]) => `<div class="card batch-metric"><dt>${label}</dt>
         <dd class="batch-metric-value">${value}</dd>${description ? `<dd class="small muted">${description}</dd>` : ""}</div>`).join("")}
@@ -925,6 +928,7 @@ function runDetail(run) {
       <div class="detail-meta">${pill(runStatus(run))}<strong>${escape(run.model)}</strong><span class="muted small">${escape(run.agent)}</span>
         <time class="muted small">${escape(date(run.created_at))}</time>
         <span class="small">Folder <code>${escape(runFolder(run))}</code></span>
+        ${run.status === "failed" ? button("Retry run", "retry-run", run.id) : ""}
         ${deleteButton(run)}
         ${evidence.gauge_run_id ? `<span class="muted small">Gauge ${escape(evidence.gauge_run_id)}</span>` : ""}
       </div>
@@ -1229,6 +1233,7 @@ function startBatch(inputId, codebaseName) {
         </div>
         <div class="choices" id="run-model-choices"></div>
       </fieldset>
+      <label>Parallel workers<input name="workers" type="number" min="1" max="100" required value="10"></label>
       <label>Simulations per codebase and model<input name="sample_size" type="number" min="1" max="100" required value="1"></label>
       <label>Advertiser<input name="advertiser" required maxlength="120" value="yipee"></label>
     </section>
@@ -1240,7 +1245,7 @@ function startBatch(inputId, codebaseName) {
     if (!selectedModels.length) throw new Error("Select at least one model.");
     const batch = await api("/api/batches", {
       name: fields.name.trim(), input_id: Number(fields.input_id), advertiser: fields.advertiser,
-      agent: fields.agent, sample_size: Number(fields.sample_size), codebases, models: selectedModels,
+      agent: fields.agent, workers: Number(fields.workers), sample_size: Number(fields.sample_size), codebases, models: selectedModels,
       auth_mode: fields.auth_mode, api_key: fields.api_key, confirm_api_cost: fields.confirm_api_cost === "on",
     });
     location.hash = batchHref(batch.id);
@@ -1458,6 +1463,44 @@ document.addEventListener("click", (event) => {
       await api(`/api/runs/${encodeURIComponent(id)}/evaluate`, {});
       notice("Evaluation queued.");
     });
+  }
+  if (action === "rerun-batch" || action === "retry-run" || action === "retry-failed") {
+    const failedOnly = action === "retry-failed";
+    const retry = action === "retry-run";
+    const runs = state.runs.filter(run => String(retry ? run.id : run.batch_id) === id &&
+      (!failedOnly || run.status === "failed"));
+    const agent = runs[0]?.agent;
+    if (!agent) return;
+    const authOptions = agent === "PI" ? [["api_key", "API key"]] : [["cli", "CLI login"], ["api_key", "API key"]];
+    const title = retry ? "Retry run" : failedOnly ? "Retry failed runs" : "Rerun batch";
+    showEditor(title, `
+      <p>${retry || failedOnly ? "Replace" : "Rerun"} ${runs.length} ${retry || failedOnly ? "failed " : ""}test ${runs.length === 1 ? "run" : "runs"} using the saved settings.</p>
+      ${retry ? "" : '<label>Parallel workers<input name="workers" type="number" min="1" max="100" required value="10"></label>'}
+      <label>Credentials<select name="auth_mode">${selectOptions(authOptions)}</select></label>
+      <div id="rerun-api-auth">
+        <label>API key<input name="api_key" type="password" autocomplete="off" maxlength="512" spellcheck="false"></label>
+        <p class="muted small">Leave blank to use the server’s configured API key.</p>
+        <label class="credential-confirmation"><input name="confirm_api_cost" type="checkbox"> I agree to use the paid API for this batch.</label>
+      </div>
+    `, title, async fields => {
+      if (retry) {
+        const attempt = await api(`/api/runs/${encodeURIComponent(id)}/retry`, {
+          ...fields, confirm_api_cost: fields.confirm_api_cost === "on",
+        });
+        location.hash = `#runs/${attempt.id}`;
+        notice("Retry queued.");
+        return;
+      }
+      const batch = await api(`/api/batches/${encodeURIComponent(id)}/${failedOnly ? "retry-failed" : "rerun"}`, {
+        ...fields, workers: Number(fields.workers), confirm_api_cost: fields.confirm_api_cost === "on",
+      });
+      location.hash = batchHref(batch.id);
+      notice(`Queued ${batch.run_ids.length} test runs.`);
+    });
+    const auth = $("#editor-fields").querySelector('[name="auth_mode"]');
+    const updateAuth = () => { $("#rerun-api-auth").hidden = auth.value !== "api_key"; };
+    auth.addEventListener("change", updateAuth);
+    updateAuth();
   }
   if (action === "evaluate-batch") {
     showEditor("Evaluate test batch", "<p>Send the transcripts, diffs, and exit details from every run ready to evaluate to Jev.</p>", "Queue evaluations", async () => {

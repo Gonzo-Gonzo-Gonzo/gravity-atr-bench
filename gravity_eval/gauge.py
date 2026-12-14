@@ -49,19 +49,35 @@ def create_profile(directory, agent, api_key=None):
     return env
 
 
-def cli_login_ready(agent):
-    if agent == "PI" or not hasattr(os, "getuid") or not GAUGE_CLI.is_file():
-        return False
+def logged_in_cli(agent):
+    if agent == "CODEX_CLI":
+        name, args = "codex", ["login", "status"]
+    elif agent == "CLAUDE_CODE":
+        name, args = "claude", ["auth", "status", "--json"]
+    else:
+        return None
+    cli = shutil.which(name)
+    if os.environ.get("WSL_DISTRO_NAME") and (not cli or cli.startswith("/mnt/")):
+        cli = shutil.which(str(Path.home() / ".local/bin" / name)) or cli
+    if not cli:
+        return None
     try:
-        with TemporaryDirectory(prefix="gravity-gauge-") as directory:
-            env = create_profile(directory, agent)
-            result = subprocess.run(
-                ["node", str(GAUGE_CLI), "local", "profiles", "inspect", PROFILE, "-o", "json"],
-                cwd=ROOT, env=env, capture_output=True, text=True, timeout=10,
-            )
-            return json.loads(result.stdout).get("ready") is True
+        result = subprocess.run([cli, *args], capture_output=True, encoding="utf-8",
+                                errors="replace", timeout=10, env=gauge_env())
+        if result.returncode:
+            return None
+        if agent == "CODEX_CLI":
+            ready = "logged in using chatgpt" in (result.stdout + result.stderr).casefold()
+        else:
+            status = json.loads(result.stdout)
+            ready = isinstance(status, dict) and status.get("loggedIn") is True
+        return cli if ready else None
     except (OSError, ValueError, subprocess.SubprocessError):
-        return False
+        return None
+
+
+def cli_login_ready(agent):
+    return bool(logged_in_cli(agent))
 
 
 def prepare_workspace(workspace, prompt, codebase, agent, model, fixture, cli_version=None):

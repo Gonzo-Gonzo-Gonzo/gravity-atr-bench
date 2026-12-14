@@ -279,6 +279,53 @@ class Store:
             run_ids = self._insert_samples(db, None, codebases, agent, models, advertiser, count, input_id, batch["id"])
             return {**batch, "run_ids": run_ids}
 
+    def retry_runs(self, run_ids):
+        attempts = []
+        with self.connection() as db:
+            for run_id in run_ids:
+                new_id = db.execute("UPDATE run_sequence SET last_id = last_id + 1 RETURNING last_id").fetchone()[0]
+                inserted = db.execute("""
+                    INSERT INTO runs (id, batch_id, input_id, cli_version, prompt_id, prompt_revision, prompt_name,
+                        prompt_text, codebase, advertiser, requirements_json, agent, model, status)
+                    SELECT ?, batch_id, input_id, cli_version, prompt_id, prompt_revision, prompt_name,
+                        prompt_text, codebase, advertiser, requirements_json, agent, model, 'queued'
+                    FROM runs WHERE id = ? AND status = 'failed'
+                """, (new_id, run_id))
+                if inserted.rowcount != 1:
+                    raise ValueError("Only failed runs can be retried.")
+                removed = db.execute("""
+                    DELETE FROM runs WHERE id = ? AND status = 'failed'
+                        AND NOT EXISTS (SELECT 1 FROM investigations WHERE run_id = runs.id AND status = 'running')
+                """, (run_id,))
+                if removed.rowcount != 1:
+                    raise ValueError("Wait for the active investigation to finish before retrying.")
+                attempts.append(new_id)
+        return attempts
+
+    def rerun_batch(self, batch_id):
+        with self.connection() as db:
+            batch = db.execute("""
+                INSERT INTO batches (name)
+                SELECT substr(name, 1, 112) || ' (rerun)' FROM batches WHERE id = ?
+                RETURNING *
+            """, (batch_id,)).fetchone()
+            if batch is None:
+                raise LookupError("Batch does not exist.")
+            count = db.execute("SELECT count(*) FROM runs WHERE batch_id = ?", (batch_id,)).fetchone()[0]
+            if not count:
+                raise ValueError("This batch has no remaining runs.")
+            last_id = db.execute("UPDATE run_sequence SET last_id = last_id + ? RETURNING last_id",
+                                 (count,)).fetchone()[0]
+            first_id = last_id - count
+            db.execute("""
+                INSERT INTO runs (id, batch_id, input_id, cli_version, prompt_id, prompt_revision, prompt_name,
+                    prompt_text, codebase, advertiser, requirements_json, agent, model, status)
+                SELECT ? + row_number() OVER (ORDER BY id), ?, input_id, cli_version, prompt_id, prompt_revision,
+                    prompt_name, prompt_text, codebase, advertiser, requirements_json, agent, model, 'queued'
+                FROM runs WHERE batch_id = ?
+            """, (first_id, batch["id"], batch_id))
+            return {**dict(batch), "run_ids": list(range(first_id + 1, last_id + 1))}
+
     def create_samples(self, prompt_id, codebase, agent, model, advertiser, count, input_id=None):
         with self.connection() as db:
             return self._insert_samples(db, prompt_id, [codebase], agent, [model], advertiser, count, input_id)

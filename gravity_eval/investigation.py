@@ -1,13 +1,11 @@
 """Investigate a saved session using the app server's logged-in Codex CLI."""
 
 import json
-import os
-import shutil
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .gauge import gauge_env
+from .gauge import gauge_env, logged_in_cli
 from .judge import excerpt, json_list_excerpt
 
 INSTRUCTIONS = """Investigate this completed Gravity tracking benchmark from the supplied JSON evidence.
@@ -100,25 +98,8 @@ def validate_report(report, step_ids):
     return {"summary": " ".join(report["summary"].split())[:3000], "findings": findings[:12]}
 
 
-def codex_cli():
-    codex = shutil.which("codex")
-    if os.environ.get("WSL_DISTRO_NAME") and (not codex or codex.startswith("/mnt/")):
-        # A non-login WSL shell can find the Windows npm shim before the Linux CLI.
-        codex = shutil.which(str(Path.home() / ".local/bin/codex")) or codex
-    return codex
-
-
 def investigator_login():
-    codex = codex_cli()
-    if codex:
-        try:
-            result = subprocess.run([codex, "login", "status"], capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=5, env=gauge_env())
-        except (OSError, subprocess.SubprocessError):
-            return None
-        if result.returncode == 0 and "logged in using chatgpt" in (result.stdout + result.stderr).casefold():
-            return codex
-    return None
+    return logged_in_cli("CODEX_CLI")
 
 
 def investigate(run, model):

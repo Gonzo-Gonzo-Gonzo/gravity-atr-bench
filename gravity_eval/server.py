@@ -41,6 +41,16 @@ def model_id(data):
     return value
 
 
+DEFAULT_WORKERS = 10
+
+
+def worker_count(data):
+    workers = data.get("workers", DEFAULT_WORKERS)
+    if type(workers) is not int or workers < 1 or workers > 100:
+        raise ValueError("Parallel workers must be a whole number from 1 to 100.")
+    return workers
+
+
 def run_settings(data):
     agent = required_text(data, "agent", 30)
     if agent not in PROVIDERS:
@@ -102,7 +112,7 @@ class Application:
         self.simulator = simulator or simulate
         self.judge = judge
         self.investigator = investigator
-        self.jobs = ThreadPoolExecutor(max_workers=10)
+        self.jobs = ThreadPoolExecutor(max_workers=DEFAULT_WORKERS)
         self.investigation_jobs = ThreadPoolExecutor(max_workers=1)
 
     def _codebase(self, name):
@@ -112,17 +122,19 @@ class Application:
         return selected
 
     def launch(self, data):
+        workers = worker_count(data)
         selected = self._codebase(required_text(data, "codebase", 120))
         agent, advertiser, count, input_id = run_settings(data)
         model = model_id(data)
         api_key = run_api_key(agent, [model], data)
         ids = self.store.create_samples(None, selected, agent, model, advertiser, count, input_id)
-        self._queue_simulations(ids, api_key)
+        self._queue_simulations(ids, api_key, workers)
         if "sample_size" in data:
             return {"run_ids": ids}
         return self.store.run(ids[0])
 
     def launch_batch(self, data):
+        workers = worker_count(data)
         name = required_text(data, "name", 120)
         if not name.isprintable():
             raise ValueError("Batch name must fit on one line.")
@@ -138,10 +150,50 @@ class Application:
         agent, advertiser, count, input_id = run_settings(data)
         api_key = run_api_key(agent, models, data)
         batch = self.store.create_batch(name, selected, agent, models, advertiser, count, input_id)
-        self._queue_simulations(batch["run_ids"], api_key)
+        self._queue_simulations(batch["run_ids"], api_key, workers)
         return batch
 
-    def _queue_simulations(self, run_ids, api_key):
+    def rerun_batch(self, batch_id, data):
+        workers = worker_count(data)
+        runs = [run for run in self.store.runs() if run["batch_id"] == batch_id]
+        if not runs:
+            raise LookupError("Batch has no remaining runs.")
+        agents = {run["agent"] for run in runs}
+        if len(agents) != 1:
+            raise ValueError("A batch rerun requires a single coding agent.")
+        api_key = run_api_key(agents.pop(), {run["model"] for run in runs}, data)
+        batch = self.store.rerun_batch(batch_id)
+        self._queue_simulations(batch["run_ids"], api_key, workers)
+        return batch
+
+    def retry_failed_batch(self, batch_id, data):
+        workers = worker_count(data)
+        failed = [run for run in self.store.runs() if run["batch_id"] == batch_id and run["status"] == "failed"]
+        if not failed:
+            raise ValueError("This batch has no failed runs.")
+        key = run_api_key(failed[0]["agent"], {run["model"] for run in failed}, data)
+        attempts = self.store.retry_runs([run["id"] for run in failed])
+        self._queue_simulations(attempts, key, workers)
+        return {"id": batch_id, "run_ids": attempts}
+
+    def retry_run(self, run_id, data):
+        run = self.store.run(run_id)
+        if run["status"] != "failed":
+            raise ValueError("Only failed runs can be retried.")
+        key = run_api_key(run["agent"], [run["model"]], data)
+        attempt, = self.store.retry_runs([run_id])
+        self._queue_simulations([attempt], key)
+        return {"id": attempt}
+
+    def _queue_simulations(self, run_ids, api_key, workers=DEFAULT_WORKERS):
+        if workers != DEFAULT_WORKERS:
+            pool = ThreadPoolExecutor(max_workers=min(workers, len(run_ids)))
+            try:
+                for run_id in run_ids:
+                    pool.submit(self.run_simulation, run_id, api_key)
+            finally:
+                pool.shutdown(wait=False)
+            return
         for run_id in run_ids:
             self.jobs.submit(self.run_simulation, run_id, api_key)
 
@@ -289,6 +341,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(app.launch(data), HTTPStatus.ACCEPTED)
                 if path == "/api/batches":
                     return self.respond(app.launch_batch(data), HTTPStatus.ACCEPTED)
+                if match := re.fullmatch(r"/api/runs/(\d+)/retry", path):
+                    return self.respond(app.retry_run(identifier(int(match[1])), data), HTTPStatus.ACCEPTED)
+                if match := re.fullmatch(r"/api/batches/(\d+)/retry-failed", path):
+                    return self.respond(app.retry_failed_batch(identifier(int(match[1])), data), HTTPStatus.ACCEPTED)
+                if match := re.fullmatch(r"/api/batches/(\d+)/rerun", path):
+                    return self.respond(app.rerun_batch(identifier(int(match[1])), data), HTTPStatus.ACCEPTED)
                 if match := re.fullmatch(r"/api/batches/(\d+|legacy)/evaluate", path):
                     batch_id = None if match[1] == "legacy" else identifier(int(match[1]))
                     return self.respond(app.launch_batch_evaluation(batch_id), HTTPStatus.ACCEPTED)
