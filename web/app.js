@@ -81,7 +81,7 @@ let confirmingRun = null;
 let deletingRun = null;
 
 function deleteButton(run) {
-  if (activeStatuses.has(run.status)) return "";
+  if (activeStatuses.has(run.status) || run.investigation?.status === "running") return "";
   const id = String(run.id);
   if (deletingRun === id) return '<span role="status">Deleting…</span>';
   if (deletingRun !== null) return "";
@@ -657,62 +657,97 @@ function discoveryCard(run, entry, command, output) {
     ${evidence}</div>`;
 }
 
+function investigationSummary(investigation) {
+  const { report, status, error } = investigation || {};
+  if (!status) return "";
+  const model = report && (codexModels.find(([id]) => id === report.model)?.[1] || report.model || "CLI default");
+  return `<div class="investigation-summary" aria-live="polite">
+    ${status === "running" ? '<p role="status">Investigating session with Codex…</p>' : ""}
+    ${error ? `<p class="error" role="alert">${escape(error)}</p>` : ""}
+    ${report ? `<div class="investigation-title"><h3>Investigation summary</h3><span class="muted small">${escape(model)}</span></div>
+      <p>${escape(report.summary)}</p>` : ""}
+  </div>`;
+}
+
 function sessionTimeline(run) {
   const { transcript, diff } = run.evidence || {};
-  const events = Array.isArray(transcript) ? [...transcript].sort((a, b) => a.seq - b.seq) : [];
+  const outcome = run.evidence?.outcome || (run.status === "failed" ? "failed" : null);
+  const exitReason = run.evidence?.exit_reason || (run.status === "failed" ? run.error : null);
+  const events = Array.isArray(transcript) ? transcript.map((event, index) => ({ ...event, stepId: `step-${index + 1}` }))
+    .sort((a, b) => a.seq - b.seq) : [];
+  const investigation = run.investigation;
+  const findings = new Map();
+  for (const finding of investigation?.report?.findings || []) {
+    if (!findings.has(finding.step_id)) findings.set(finding.step_id, []);
+    findings.get(finding.step_id).push(finding.explanation);
+  }
   const results = new Map();
-  const calls = new Set();
-  for (const { payload: p } of events) {
+  const calls = new Map();
+  for (const event of events) {
+    const { payload: p } = event;
     if (!p?.tool_id) continue;
-    if (p.type === "tool_call") calls.add(p.tool_id);
-    if (p.type === "tool_result") results.set(p.tool_id, p);
+    if (p.type === "tool_call") calls.set(p.tool_id, event);
+    if (p.type === "tool_result") {
+      if (!results.has(p.tool_id)) results.set(p.tool_id, []);
+      results.get(p.tool_id).push(event);
+    }
   }
   const start = Date.parse(events[0]?.observedAt);
   const callsBySeq = new Map(events.map(event => [event.seq, event.payload]));
   const discoveries = new Map();
   for (const attempt of run.discovery?.attempts || []) {
     const source = callsBySeq.get(attempt.readSeq ?? attempt.seq);
-    const plan = attempt.captured ? parseGravityPlan(results.get(source?.tool_id)?.output) : null;
+    const plan = attempt.captured ? parseGravityPlan(results.get(source?.tool_id)?.at(-1)?.payload.output) : null;
     discoveries.set(callsBySeq.get(attempt.seq), { ...attempt, plan });
   }
   const entries = [];
-  function add(kind, label, title, body, event, status = "") {
+  function add(kind, label, title, body, event, status = "", outputs = []) {
     const seconds = Math.floor((Date.parse(event?.observedAt) - start) / 1000);
     const time = seconds >= 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "";
-    entries.push({ kind, html: `<li data-kind="${kind}">
-      <details${kind === "discovery" ? " open" : ""}><summary>
+    const targets = [[event.stepId, label], ...outputs.map(output => [output.stepId, "Tool result"])];
+    const annotations = targets.flatMap(([id, target]) => (findings.get(id) || []).map(explanation =>
+      `<div class="timeline-finding"><button type="button" class="finding-target" data-find-step="${id}"
+        aria-label="View ${target.toLowerCase()} evidence">${target}</button><p>${escape(explanation)}</p></div>`));
+    entries.push({ kind, annotated: annotations.length > 0, html: `<li data-kind="${kind}"${annotations.length ? " data-annotated" : ""}>
+      <details${kind === "discovery" ? " open" : ""}><summary id="timeline-${event.stepId}">
         <time title="${escape(event?.observedAt)}">${time}</time>
         <span class="step-label">${label}</span>
         <span class="step-title">${escape(title)}</span>
         ${status ? `<span class="error">${escape(status)}</span>` : ""}
-      </summary>${body}</details></li>` });
+      </summary>${body}</details>${annotations.length ? `<div class="timeline-findings">${annotations.join("")}</div>` : ""}</li>` });
   }
   const text = value => typeof value === "string" ? value : JSON.stringify(value ?? "", null, 2);
-  const block = value => `<pre>${escape(text(value))}</pre>`;
-  if (run.prompt_text) add("message", "Prompt", run.prompt_text, block(run.prompt_text));
+  const block = (value, id) => `<pre${id ? ` id="timeline-${id}" tabindex="-1"` : ""}>${escape(text(value))}</pre>`;
+  if (run.prompt_text) add("message", "Prompt", run.prompt_text, block(run.prompt_text), { stepId: "prompt" });
   for (const event of events) {
     const p = event.payload;
     if (p?.type === "agent_message") {
       add("message", "Agent", p.text, block(p.text), event);
     } else if (p?.type === "tool_call") {
-      const result = results.get(p.tool_id);
-      const output = result ? block(result.output || "No output") : "";
-      const status = result?.is_error || p.input?.status === "failed" ? "Failed" : "";
+      const outputs = calls.get(p.tool_id) === event ? results.get(p.tool_id) || [] : [];
+      const output = outputs.map(result => block(result.payload.output ?? "No output", result.stepId)).join("");
+      const status = outputs.some(result => result.payload.is_error) || p.input?.status === "failed" ? "Failed" : "";
       if (discoveries.has(p)) {
+        const annotatedOutputs = outputs.filter(result => findings.has(result.stepId));
         add("discovery", "Gravity CLI", "Event discovery",
-          discoveryCard(run, discoveries.get(p), p.input.command, result?.output), event, status);
+          discoveryCard(run, discoveries.get(p), p.input.command, outputs.at(-1)?.payload.output)
+          + annotatedOutputs.map(result => `<details class="timeline-output"><summary>Recorded tool result</summary>
+            ${block(result.payload.output ?? "No output", result.stepId)}</details>`).join(""), event, status, outputs);
       } else if (p.tool_kind === "file_edit" || p.name === "file_change") {
         const files = (p.input?.changes || []).map(file =>
           `${file.kind} · ${String(file.path).replace(/^\/gauge\/session\/workspace\//, "")}`);
-        add("change", "File edit", files.join(", ") || p.name, block(p.input) + output, event, status);
+        add("change", "File edit", files.join(", ") || p.name, block(p.input) + output, event, status, outputs);
       } else {
         const command = p.input?.command;
         const title = command ? String(command).replace(/^\/usr\/bin\/bash -lc '([\s\S]*)'$/, "$1") : p.name;
-        add("tool", "Tool call", title, block(command || p.input) + output, event, status);
+        add("tool", "Tool call", title, block(command || p.input) + output, event, status, outputs);
       }
     } else if (p?.type === "tool_result" && !calls.has(p.tool_id)) {
       add("tool", "Result", p.tool_kind || "Tool output", block(p.output), event, p.is_error ? "Failed" : "");
     }
+  }
+  if (outcome || exitReason) {
+    add("message", "Session exit", exitReason || outcome, block({ outcome, reason: exitReason }), { stepId: "exit" });
   }
   if (diff?.trim()) {
     const lines = diff.split("\n");
@@ -722,16 +757,22 @@ function sessionTimeline(run) {
       const color = line.startsWith("+") ? "addition" : line.startsWith("-") ? "removal" : "";
       return color ? `<span class="${color}">${escape(line)}</span>` : escape(line);
     }).join("\n");
-    add("change", "Final diff", `Session total · +${added} −${removed} lines`, `<pre>${patch}</pre>`);
+    add("change", "Final diff", `Session total · +${added} −${removed} lines`, `<pre>${patch}</pre>`, { stepId: "final-diff" });
   }
+  const canInvestigate = entries.some(item => item.kind !== "message") || Boolean(outcome || exitReason)
+    || events.some(event => event.payload?.type === "agent_message");
   const filters = [["all", "All"], ["message", "Messages"], ["tool", "Tools"], ["discovery", "Discovery"], ["change", "Changes"]];
+  if (entries.some(item => item.annotated)) filters.push(["findings", "Findings"]);
   return `<section class="card spaced timeline">
     <div class="section-heading"><h2>Session timeline</h2>
-      <div class="step-filters">${filters.map(([key, label]) => {
-        const count = entries.filter(item => key === "all" || item.kind === key).length;
+      ${investigation?.status === "running" ? '<button type="button" class="quiet" disabled>Investigating…</button>' :
+        canInvestigate ? button(investigation?.report ? "Investigate again" : "Investigate errors", "investigate", run.id) : ""}
+    </div>
+    ${investigationSummary(investigation)}
+    <div class="step-filters" aria-label="Timeline filters">${filters.map(([key, label]) => {
+        const count = entries.filter(item => key === "all" || (key === "findings" ? item.annotated : item.kind === key)).length;
         return `<button type="button" data-filter="${key}" aria-pressed="${key === "all"}" ${count ? "" : "disabled"}>${label} ${count}</button>`;
       }).join("")}</div>
-    </div>
     <p class="muted small">${events.length ? "Time since the first recorded event (m:ss). Expand a step to inspect it. Tool results appear with their calls." :
       activeStatuses.has(run.status) ? "Session events will appear when the simulation finishes." : "No session events were recorded."}</p>
     <ol>${entries.map(item => item.html).join("")}</ol>
@@ -739,6 +780,19 @@ function sessionTimeline(run) {
 }
 
 document.addEventListener("click", event => {
+  const finding = event.target.closest("[data-find-step]");
+  if (finding) {
+    const target = document.getElementById(`timeline-${finding.dataset.findStep}`);
+    if (!target) return;
+    let details = target.closest("details");
+    while (details) {
+      details.open = true;
+      details = details.parentElement.closest("details");
+    }
+    target.focus();
+    target.scrollIntoView({ block: "nearest" });
+    return;
+  }
   const filter = event.target.closest(".timeline [data-filter]");
   if (!filter) return;
   const timeline = filter.closest(".timeline");
@@ -746,7 +800,8 @@ document.addEventListener("click", event => {
     option.setAttribute("aria-pressed", String(option === filter));
   }
   for (const row of timeline.querySelectorAll("[data-kind]")) {
-    row.hidden = filter.dataset.filter !== "all" && row.dataset.kind !== filter.dataset.filter;
+    const kind = filter.dataset.filter;
+    row.hidden = kind === "findings" ? !row.hasAttribute("data-annotated") : kind !== "all" && row.dataset.kind !== kind;
   }
 });
 
@@ -1151,6 +1206,16 @@ document.addEventListener("click", (event) => {
     document.querySelector(`[data-action="${next}"][data-id="${id}"]`)?.focus({ preventScroll: true });
   }
   if (action === "confirm-delete") deleteRun(id);
+  if (action === "investigate") {
+    const previous = state.detail?.investigation?.model;
+    const options = [["", "CLI default"], ...codexModels];
+    showEditor("Investigate session errors", `
+      <label>Model<select name="model" autofocus>${selectOptions(options, previous)}</select></label>
+      <p class="muted small">Send this run’s recorded evidence to Codex using your CLI login.</p>
+    `, "Start investigation", async fields => {
+      await api(`/api/runs/${encodeURIComponent(id)}/investigate`, fields);
+    });
+  }
   if (action === "evaluate") {
     showEditor("Evaluate test run", '<p>Send this run’s transcript, diff, and exit details to Jev.</p>', "Start evaluation", async () => {
       await api(`/api/runs/${encodeURIComponent(id)}/evaluate`, {});
@@ -1169,5 +1234,5 @@ window.addEventListener("hashchange", () => {
 render();
 refresh();
 setInterval(() => {
-  if (state.runs.some((run) => activeStatuses.has(run.status))) refresh();
+  if (state.detail?.investigation?.status === "running" || state.runs.some(run => activeStatuses.has(run.status))) refresh();
 }, 3000);

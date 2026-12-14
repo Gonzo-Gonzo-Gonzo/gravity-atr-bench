@@ -2,7 +2,9 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 
+from gravity_eval.investigation import session_context, validate_report
 from gravity_eval.server import Application
 from gravity_eval.store import Store
 
@@ -48,6 +50,7 @@ class ApplicationTest(unittest.TestCase):
         self.store = Store(Path(directory.name) / "test.sqlite")
         self.app = Application(self.store, simulator=evidence, judge=judge_output)
         self.addCleanup(self.app.jobs.shutdown)
+        self.addCleanup(self.app.investigation_jobs.shutdown)
 
     def test_sample_size_runs_each_simulation(self):
         request = {"input_id": self.store.save_input(self.store.prompts()[0]["id"], "0.1.1")["id"], "codebase": self.app.catalog[0]["name"],
@@ -146,6 +149,50 @@ class ApplicationTest(unittest.TestCase):
         self.assertEqual(run["status"], "complete")
         self.assertEqual(run["installation_score"], 100)
         self.assertEqual(run["error"], "TypeSafe is unavailable.")
+
+    def test_investigation_preserves_step_references_and_last_report(self):
+        prompt = self.store.prompts()[0]
+        run_id = self.store.create_run(prompt["id"], self.app.catalog[0], "CODEX_CLI", "test", "test")
+        with self.assertRaisesRegex(ValueError, "no recorded session steps"):
+            self.app.launch_investigation(run_id, {})
+        session = evidence(None)
+        session["transcript"].insert(1, {"seq": 4, "payload": {"type": "usage"}})
+        self.store.save_evidence(run_id, session)
+        release = Event()
+        self.addCleanup(release.set)
+
+        def investigate(run, model):
+            if model != "test-investigator":
+                raise RuntimeError("Model unavailable.")
+            context, step_ids = session_context(run)
+            self.assertEqual([event["step_id"] for event in context["transcript"]], ["step-1", "step-3"])
+            release.wait(10)
+            return validate_report({"summary": "Discovery returned an incomplete plan.", "findings": [
+                {"step_id": "step-3", "explanation": "The result omitted the checkout handler."},
+                {"step_id": "step-2", "explanation": "This usage record is hidden."},
+                {"step_id": "missing", "explanation": "This reference was invented."},
+            ]}, step_ids)
+
+        self.app.investigator = investigate
+        self.assertEqual(self.app.launch_investigation(run_id, {"model": "test-investigator"})["status"], "running")
+        with self.assertRaisesRegex(ValueError, "already running"):
+            self.app.launch_investigation(run_id, {})
+        with self.assertRaisesRegex(ValueError, "investigation"):
+            self.store.delete_run(run_id)
+        release.set()
+        self.app.investigation_jobs.submit(lambda: None).result(10)
+        run = self.store.run(run_id)
+        self.assertEqual(run["status"], "ready")
+        self.assertEqual(run["investigation"]["status"], "complete")
+        report = run["investigation"]["report"]
+        self.assertEqual(report["model"], "test-investigator")
+        self.assertEqual([item["step_id"] for item in report["findings"]], ["step-3"])
+
+        self.app.launch_investigation(run_id, {})
+        self.app.investigation_jobs.submit(lambda: None).result(10)
+        failed = Store(self.store.path).run(run_id)["investigation"]
+        self.assertEqual(failed["error"], "Model unavailable.")
+        self.assertEqual(failed["report"], report)
 
     def test_delete_run_removes_files_and_score_without_reusing_id(self):
         prompt = self.store.prompts()[0]

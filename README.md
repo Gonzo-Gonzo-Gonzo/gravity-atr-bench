@@ -22,6 +22,8 @@ Evaluation uses TypeSafe Jev. Set `TYPESAFE_API_KEY` in the app server's environ
 
 The run records the rendered prompt, codebase commit, and requirements at launch. The run directory under `.gravity/runs/` retains the Gauge artifacts, including the patch from the pinned base commit. SQLite holds the result and evidence for comparison. Editing a prompt starts a new revision in the prompt scorecard.
 
+On the test run page, use **Investigate errors** next to **Session timeline** and select a Codex model. The app uses the existing `codex login` on the machine running the server to analyze the saved evidence. The timeline shows a summary and arrows with explanations, and the **Findings** filter shows just the annotated steps. The latest successful investigation is saved with the run.
+
 ## What the evaluation measures
 
 - Define each codebase once in `cases/codebases.json` with an explicit `platform` for the prompt and `requirementsVersion: 4`. Each expected item, including the browser pixel, declares its `event`, repository-relative `fileHint`, `musts` and `mustNots`. Restart the app after catalog edits. Each run saves these criteria for judging.

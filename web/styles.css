@@ -211,6 +211,11 @@ textarea { min-height: 210px; resize: vertical; font-size: 14px; line-height: 1.
 .verdict-details dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 
 .timeline .section-heading, .step-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.timeline .step-filters { margin-bottom: 11px; }
+.investigation-summary { margin-bottom: 15px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9f5; }
+.investigation-summary p { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.investigation-summary p + p, .investigation-summary p + .investigation-title { margin-top: 8px; }
+.investigation-title { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 5px; }
 .step-filters button { border: 1px solid var(--line); background: white; color: var(--muted); padding: 6px 10px; border-radius: 16px; font-size: 12px; }
 .step-filters button[aria-pressed="true"] { background: var(--accent); color: white; }
 .step-filters button:disabled { opacity: .55; cursor: default; }
@@ -232,6 +237,38 @@ textarea { min-height: 210px; resize: vertical; font-size: 14px; line-height: 1.
 .timeline [data-kind="message"] pre { background: #f4f7fb; color: var(--ink); font-size: 14px; font-family: inherit; }
 .timeline .addition { color: #a4efb0; }
 .timeline .removal { color: #ffbba9; }
+.timeline [data-annotated] > details > summary { background: #fff6ed; }
+.timeline-finding {
+  position: relative;
+  padding: 9px 12px;
+  border: 1px solid #ebcbbc;
+  border-radius: 7px;
+  background: #fff8f2;
+  color: #552e23;
+}
+.timeline-findings { display: grid; gap: 6px; padding: 3px 0 10px 76px; }
+.timeline-finding::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 15px;
+  width: 11px;
+  height: 2px;
+  background: var(--red);
+}
+.timeline-finding::after {
+  content: "";
+  position: absolute;
+  left: -17px;
+  top: 12px;
+  border: 4px solid transparent;
+  border-left: 0;
+  border-right: 6px solid var(--red);
+}
+.finding-target { padding: 0; border: 0; background: none; color: var(--red); font-size: 12px; font-weight: 700; text-decoration: underline; }
+.timeline-finding p { margin-top: 3px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.timeline-output > summary { margin: 0 0 6px 76px; color: var(--muted); font-size: 13px; }
+.timeline pre:focus { outline: 2px solid var(--red); outline-offset: 2px; }
 
 .timeline [data-kind="discovery"] { --tone: #6534b4; --tint: #eee5ff; }
 .timeline [data-kind="discovery"] > details > summary { color: var(--tone); background: #f7f4ff; font-weight: 650; }

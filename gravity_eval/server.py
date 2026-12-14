@@ -7,6 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from .investigation import TIMELINE_TYPES, investigate
 from .snapshots import versions
 from .judge import evaluate
 from .store import ROOT, Store
@@ -40,7 +41,7 @@ def model_id(data):
 
 
 class Application:
-    def __init__(self, store, catalog=None, simulator=None, judge=evaluate):
+    def __init__(self, store, catalog=None, simulator=None, judge=evaluate, investigator=investigate):
         self.store = store
         self.catalog = catalog if catalog is not None else json.loads(
             (ROOT / "cases/codebases.json").read_text(encoding="utf-8")
@@ -63,7 +64,9 @@ class Application:
                                 raise ValueError(f"{base['name']} / {item['event']} requires valid {key}")
         self.simulator = simulator or simulate
         self.judge = judge
+        self.investigator = investigator
         self.jobs = ThreadPoolExecutor(max_workers=1)
+        self.investigation_jobs = ThreadPoolExecutor(max_workers=1)
 
     def launch(self, data):
         name = required_text(data, "codebase", 120)
@@ -110,6 +113,27 @@ class Application:
             self.store.save_evaluation(run_id, self.judge(self.store.run(run_id)))
         except Exception as exc:
             self.store.save_error(run_id, previous_status, str(exc))
+
+    def launch_investigation(self, run_id, data):
+        model = "" if data.get("model", "") == "" else model_id(data)
+        run = self.store.run(run_id)
+        evidence = run["evidence"] or {}
+        if not (run["status"] == "failed" or evidence.get("outcome") or evidence.get("exit_reason")
+                or (evidence.get("diff") or "").strip()
+                or any((event.get("payload") or {}).get("type") in TIMELINE_TYPES
+                       for event in evidence.get("transcript") or [])):
+            raise ValueError("This run has no recorded session steps to investigate.")
+        self.store.start_investigation(run_id, model)
+        self.investigation_jobs.submit(self.run_investigation, run, model)
+        return self.store.run(run_id)["investigation"]
+
+    def run_investigation(self, run, model):
+        try:
+            report = self.investigator(run, model)
+        except Exception as exc:
+            self.store.finish_investigation(run["id"], model, error=str(exc))
+        else:
+            self.store.finish_investigation(run["id"], model, report=report)
 
 
 def simulate(run):
@@ -190,6 +214,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(app.launch(data), HTTPStatus.ACCEPTED)
                 if match := re.fullmatch(r"/api/runs/(\d+)/evaluate", path):
                     return self.respond(app.launch_evaluation(identifier(int(match[1]))), HTTPStatus.ACCEPTED)
+                if match := re.fullmatch(r"/api/runs/(\d+)/investigate", path):
+                    return self.respond(app.launch_investigation(identifier(int(match[1])), data), HTTPStatus.ACCEPTED)
         except (LookupError, FileNotFoundError) as exc:
             return self.respond({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except (ValueError, UnicodeError) as exc:
@@ -232,3 +258,4 @@ def serve(port):
             pass
         finally:
             server.application.jobs.shutdown(cancel_futures=True)
+            server.application.investigation_jobs.shutdown(cancel_futures=True)

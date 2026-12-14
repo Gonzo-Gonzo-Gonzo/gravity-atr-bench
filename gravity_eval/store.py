@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS deleted_prompts (
     prompt_id INTEGER PRIMARY KEY REFERENCES prompts(id)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS investigations (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed')),
+    report_json TEXT CHECK (json_valid(report_json)),
+    error TEXT
+) STRICT;
+
 -- Existing runs tables use plain INTEGER PRIMARY KEY, which can reuse deleted IDs.
 CREATE TABLE IF NOT EXISTS run_sequence (last_id INTEGER NOT NULL) STRICT;
 INSERT INTO run_sequence SELECT coalesce(max(id), 0) FROM runs
@@ -180,6 +188,9 @@ class Store:
                               ELSE 'failed' END,
                           error = 'The local application stopped before this job finished.'
                           WHERE status IN ('queued', 'running', 'evaluating')""")
+            db.execute("""UPDATE investigations SET status = 'failed',
+                          error = 'The app stopped before this investigation finished. Try again.'
+                          WHERE status = 'running'""")
 
     def prompts(self):
         with self.connection() as db:
@@ -285,11 +296,12 @@ class Store:
         with self.connection() as db:
             row = db.execute("""
                 DELETE FROM runs WHERE id = ? AND status IN ('ready', 'complete', 'failed')
+                    AND NOT EXISTS (SELECT 1 FROM investigations WHERE run_id = runs.id AND status = 'running')
                 RETURNING id
             """, (run_id,)).fetchone()
             if row is None:
                 if db.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone():
-                    raise ValueError("Wait for the active run to finish before deleting it.")
+                    raise ValueError("Wait for the active run or investigation to finish before deleting it.")
                 raise LookupError("Run does not exist.")
 
             root = self.path.parent.resolve() / "runs"
@@ -333,6 +345,8 @@ class Store:
                 SELECT {RUN_SUMMARY}, prompt_text, requirements_json, evidence_json, result_json
                 FROM runs WHERE id = ?
             """, (run_id,)).fetchone()
+            investigation = db.execute("""SELECT model, status, report_json, error
+                                          FROM investigations WHERE run_id = ?""", (run_id,)).fetchone()
         if row is None:
             raise LookupError("Run does not exist.")
         result = self._summary(row)
@@ -343,7 +357,30 @@ class Store:
             fields = ("event_counts", "unexpected_events", "installation_score", "checks",
                       "notes", "rubric_version", "judge_model", "environment_failure", "environment_failure_score")
             result["result"] = {key: result["result"][key] for key in fields if key in result["result"]}
+        result["investigation"] = dict(investigation) if investigation is not None else None
+        if result["investigation"] is not None:
+            result["investigation"]["report"] = json.loads(result["investigation"].pop("report_json") or "null")
         return result
+
+    def start_investigation(self, run_id, model):
+        with self.connection() as db:
+            cursor = db.execute("""
+                INSERT INTO investigations (run_id, model, status)
+                SELECT id, ?, 'running' FROM runs WHERE id = ?
+                ON CONFLICT (run_id) DO UPDATE SET model = excluded.model, status = 'running', error = NULL
+                WHERE investigations.status != 'running'
+            """, (model, run_id))
+            if cursor.rowcount != 1:
+                raise ValueError("This investigation cannot start. Check whether it is already running.")
+
+    def finish_investigation(self, run_id, model, *, report=None, error=None):
+        with self.connection() as db:
+            if error is not None:
+                db.execute("UPDATE investigations SET status = 'failed', error = ? WHERE run_id = ?",
+                           (error, run_id))
+            else:
+                db.execute("UPDATE investigations SET status = 'complete', report_json = ? WHERE run_id = ?",
+                           (json.dumps({**report, "model": model}), run_id))
 
     def transition(self, run_id, allowed, status):
         with self.connection() as db:
